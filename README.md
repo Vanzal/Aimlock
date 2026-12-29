@@ -23,6 +23,10 @@ See [README.txt](README.txt). Apply again after each Deadlock update.
 
 See [BUILD.md](BUILD.md).
 
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents should read [AGENTS.md](AGENTS.md).
+
 ## Notes
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use this at your own risk. No game files are included in this repository.

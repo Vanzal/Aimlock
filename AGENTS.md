@@ -1,0 +1,92 @@
+# AGENTS.md
+
+Instructions for coding agents working on Aimlock. People should start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## What this is
+
+Aimlock is an offline Windows app (Rust, egui) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
+
+It is a cosmetic mod tool. It never reads or writes game memory, injects code, automates input or shows hidden information. Don't add features that do.
+
+## Rules that must not break
+
+1. **Never modify Valve's files.** Open `pak01_*.vpk` and map files read-only. The one exception is `gameinfo.gi`, which `steam::ensure_gameinfo` edits only when addons are switched off, after writing a backup.
+2. **Never touch another mod's pack.** Only a pack containing `aimlock.json` (or the old `deadtint.json`) is ours. Overwrite and remove packs only through `steam::target` and `steam::installed`.
+3. **Always build from the installed game.** Don't embed game files, or cache them between runs. A Deadlock update must only require applying again.
+4. **Never commit game files, built packs or user sounds.** `.gitignore` covers `*.vpk` and `*.exe`, but check `git status` for extracted `*_c` files.
+5. **Write files atomically:** a temporary file, then a rename. A failed write must leave the old file intact.
+6. **Stay offline.** No network requests, telemetry or update checks.
+7. **Don't put local paths in a pack.** People share packs.
+8. **Fail with a message, not a panic.** Release builds use `panic = "abort"`, so a panic closes the window without explanation. Functions that read game or user files return `Res<T>`, and the error text is shown to the user as it is.
+9. **Keep the old names working.** `deadtint.json` packs and `%APPDATA%\Deadtint` settings are from before the rename.
+
+## Layout
+
+| File | Job |
+| --- | --- |
+| `src/vpk.rs` | Reads VPK v1/v2, writes single-file v2 |
+| `src/res.rs` | Compiled resource container (`*_c`): blocks, stream data, external references |
+| `src/kv3.rs` | Binary KeyValues3: reads v4 and v5, writes v4 with LZ4 |
+| `src/tex.rs` | Flat textures, recolours that keep alpha, flat cubemap skies |
+| `src/audio.rs` | Decodes, resamples, trims and compiles sounds; the Play button |
+| `src/pack.rs` | `Config`, and all decisions about which game files change |
+| `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
+| `src/main.rs` | The window. No file format logic here |
+| `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
+| `tests/engine.rs` | All tests |
+
+Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
+
+## Commands
+
+```sh
+cargo test                                  # game-file checks are skipped without AIMLOCK_GAME
+cargo build --release --bin aimlock         # the app
+cargo run --release --bin cli -- <citadel folder> <config.json> <out.vpk>   # build a pack, no window
+cargo run --release --bin inspect -- <pack.vpk>          # summarise a pack and parse every file in it
+cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the game's KV3 files and compare
+```
+
+`AIMLOCK_GAME` is the full path to the game's `pak01_dir.vpk`. A config for `cli` can hold any subset of the fields of `Config`, for example `{"colour":[0,255,0],"sky":"PitchBlack"}`.
+
+`build.rs` needs `windres` for Windows builds. Everything also compiles on Linux, which is handy for UI work, but sound playback, Steam detection and Start Deadlock do nothing there.
+
+## How the changes work
+
+**Heroes.** `scripts/heroes.vdata_c` lists the heroes and their models. Materials come from each model's folder and external references. Each colour texture is replaced with a flat one and the material's tints are reset. Cut-out and see-through materials (`F_ALPHA_TEST`, `F_TRANSLUCENT`, `F_ADDITIVE_BLEND`, `F_GLASS`) keep their alpha channel.
+
+**Map.** Materials come from the references inside `maps/dl_midtown.vpk`, plus models named in its entity data. Gameplay objects are skipped by the `keep` list in `Game::world`.
+
+**Sky.** Every sky material's cubemap becomes one flat BC6H colour. The ambient lighting stored in the texture is kept on purpose, so heroes stay lit.
+
+**Guns.** Events in `soundevents/hero/` whose base chain ends at `Base.Weapon` (but not `Foley`) are changed. `volume` is in decibels. Zero percent also swaps the sounds for the game's own `sounds/common/null.vsnd`.
+
+**Hit sounds.** These replace `sounds/hit_indicators/damage_send_{crit,default,lethal}_*.vsnd_c` with 16-bit PCM. MP3 would add a delay at the start.
+
+## Traps
+
+- **Shared textures.** `materials/default/`, `materials/particle/` and similar are used across the whole game. `shared()` in `pack.rs` guards against replacing them. Extend it rather than working around it.
+- **Mip order.** Texture mips are stored smallest first, so the largest is at the end of the stream.
+- **KV3 types 26 and 27** are one-byte integers (signed and unsigned).
+- **Entity lumps** use a layout `kv3::read` doesn't fully decode. Use `kv3::string_table` for them.
+- **KV3 counts matter.** The object and array counts in the header match Valve's own. `check` compares them.
+- **Colour space.** Texture bytes are sRGB. Material tints are treated as linear, see `tex::linear`.
+- **Pack order.** The app assumes the lower pack number wins a conflict. That hasn't been confirmed in game.
+
+## Checking your work
+
+- Run `cargo test`. Set `AIMLOCK_GAME` if you have the game. If you don't, say that the game-file checks were skipped.
+- Changed `kv3.rs` or `res.rs`: `check` must report `bad 0`.
+- Changed `pack.rs` or `tex.rs`: build a pack with `cli`, then run `inspect` on it.
+- Changed `main.rs`: open the app and look at all four tabs at the minimum window size, 940 × 640.
+- A pack that parses can still look wrong. Only claim that something works in Deadlock if a person has seen it there.
+
+## Style
+
+- Keep it small. Prefer the standard library, and explain any new dependency in the pull request.
+- The code is dense on purpose and isn't `rustfmt` formatted. Match the file you're in, and don't reformat code you aren't changing.
+- No compiler warnings.
+- Comments explain why, not what.
+- Interface text uses British spelling ("colour"), plain words and sentence case. Errors say what went wrong and what to do next.
+- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml` and `assets/app.rc`; change both.
+- Keep the name, logo and look original. Don't copy code or assets from other mod tools.

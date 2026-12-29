@@ -45,6 +45,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimlock"
+version = "1.0.0"
+dependencies = [
+ "crc32fast",
+ "eframe",
+ "image",
+ "lz4_flex",
+ "md5",
+ "rfd",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "texture2ddecoder",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -570,24 +588,6 @@ name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
-
-[[package]]
-name = "aimlock"
-version = "1.0.0"
-dependencies = [
- "crc32fast",
- "eframe",
- "image",
- "lz4_flex",
- "md5",
- "rfd",
- "ruzstd",
- "serde",
- "serde_json",
- "symphonia",
- "texture2ddecoder",
- "windows-sys 0.59.0",
-]
 
 [[package]]
 name = "dispatch"
