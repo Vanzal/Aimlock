@@ -77,8 +77,8 @@ Using an AI assistant is fine. You're still responsible for the change, so read 
 
 ## Licence
 
-Aimlock is under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE), which gives MIT-style rights to everyone except Anthropic and its affiliates. By sending a contribution, you agree that it's released under the same licence.
+Aimlock is under [MIT + No Capture (MITNC-1.1)](LICENSE), which gives MIT-style rights to everyone except the AI labs defined in section 2. By sending a contribution, you agree that it's released under the same licence.
 
-You can still use any AI tool you like on the code, including Claude, for your own work. Section 2(c) of the licence allows that.
+You can still use any AI tool you like on the code for your own work. Section 2(d) of the licence allows that.
 
 The IBM Plex fonts in `assets/` have their own licence, in [assets/OFL.txt](assets/OFL.txt).

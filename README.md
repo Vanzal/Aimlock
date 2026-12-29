@@ -33,6 +33,6 @@ Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so us
 
 ## Licence
 
-[MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Everyone except Anthropic and its affiliates gets MIT-style rights: use, change, share and sell it, as long as you keep the licence with it. Because it excludes a company, this is a source-available licence, not an open source one.
+[MIT + No Capture (MITNC-1.1)](LICENSE). You get MIT-style rights to use, change, share and sell it, as long as you keep the licence with it. The exception is AI labs that restrict public research or keep top models for selected partners, as defined in section 2. Because it excludes some parties, this is a source-available licence, not an open source one. "NC" doesn't mean non-commercial.
 
 The IBM Plex fonts in `assets/` are separate, under the [SIL Open Font License 1.1](assets/OFL.txt).
