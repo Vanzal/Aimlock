@@ -31,4 +31,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents should read [AGENTS.md](AG
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use this at your own risk. No game files are included in this repository.
 
-The IBM Plex fonts in `assets/` are under the [SIL Open Font License 1.1](assets/OFL.txt).
+## Licence
+
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Everyone except Anthropic and its affiliates gets MIT-style rights: use, change, share and sell it, as long as you keep the licence with it. Because it excludes a company, this is a source-available licence, not an open source one.
+
+The IBM Plex fonts in `assets/` are separate, under the [SIL Open Font License 1.1](assets/OFL.txt).

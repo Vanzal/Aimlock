@@ -2,6 +2,7 @@
 name = "aimlock"
 version = "1.0.0"
 edition = "2021"
+license-file = "LICENSE"
 
 [lib]
 path = "src/lib.rs"

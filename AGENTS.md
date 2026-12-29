@@ -89,4 +89,5 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - Comments explain why, not what.
 - Interface text uses British spelling ("colour"), plain words and sentence case. Errors say what went wrong and what to do next.
 - Update `README.txt` when users will notice a change. The version number is in `Cargo.toml` and `assets/app.rc`; change both.
+- The licence is MITNC-1.0, in `LICENSE`. Don't change its text, and don't add code or dependencies whose licence conflicts with it, such as the GPL.
 - Keep the name, logo and look original. Don't copy code or assets from other mod tools.
