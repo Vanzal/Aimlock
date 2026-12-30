@@ -5,7 +5,7 @@ use std::{collections::HashSet, fs, path::{Path, PathBuf}};
 pub const MARKER: &str = "aimlock.json";
 /// Packs made before the app was renamed. They are still ours to update or remove.
 const OLD_MARKER: &str = "deadtint.json";
-fn ours(v: &Vpk) -> bool { v.has(MARKER) || v.has(OLD_MARKER) }
+pub(crate) fn ours(v: &Vpk) -> bool { v.has(MARKER) || v.has(OLD_MARKER) }
 
 #[cfg(windows)]
 fn steam_from_registry() -> Option<PathBuf> {
@@ -44,9 +44,12 @@ pub fn game_from(p: &Path) -> Option<PathBuf> {
 
 fn is_slot(n: &str) -> Option<u32> { let n = n.strip_prefix("pak")?.strip_suffix("_dir.vpk")?; if n.len() == 2 { n.parse().ok() } else { None } }
 
+/// The pack's number, if its name is one the game loads.
+pub fn slot(p: &Path) -> Option<u32> { is_slot(&p.file_name()?.to_string_lossy().to_ascii_lowercase()) }
+
 /// Active packs (`pakNN_dir.vpk`), lowest number first.
 pub fn packs(citadel: &Path) -> Vec<(u32, PathBuf)> {
-    let mut v: Vec<_> = fs::read_dir(citadel.join("addons")).into_iter().flatten().flatten().filter_map(|e| Some((is_slot(&e.file_name().to_string_lossy().to_ascii_lowercase())?, e.path()))).collect();
+    let mut v: Vec<_> = fs::read_dir(citadel.join("addons")).into_iter().flatten().flatten().filter_map(|e| Some((slot(&e.path())?, e.path()))).collect();
     v.sort();
     v
 }
@@ -81,6 +84,16 @@ pub fn overridden(citadel: &Path) -> Vec<(u32, usize)> {
 
 fn words(l: &str) -> Vec<String> { l.split("//").next().unwrap_or("").split_whitespace().map(|w| w.trim_matches('"').to_ascii_lowercase()).collect() }
 
+/// Put in front of the addons line by "Start without mods", so putting the line back leaves the file exactly as it was.
+const OFF: &str = "//aimlock-off ";
+fn is_addons(w: &[String]) -> bool { w.len() >= 2 && w[0] == "game" && w[1].replace('\\', "/") == "citadel/addons" }
+
+/// Returns the text with addons switched off, or None if they already are.
+pub fn hide_addons(t: &str) -> Res<Option<String>> {
+    let n: String = t.split_inclusive('\n').flat_map(|l| [if is_addons(&words(l)) { OFF } else { "" }, l]).collect();
+    Ok((n.len() != t.len()).then_some(n))
+}
+
 /// Returns the edited text if `citadel/addons` isn't a search path yet, or None if nothing needs doing.
 pub fn patch_gameinfo(t: &str) -> Res<Option<String>> {
     let lines: Vec<&str> = t.split_inclusive('\n').collect();
@@ -88,7 +101,8 @@ pub fn patch_gameinfo(t: &str) -> Res<Option<String>> {
     let len = lines[start..].iter().position(|l| words(l).first().is_some_and(|w| w == "}")).ok_or("gameinfo.gi has an unfinished SearchPaths section")?;
     let sec = start..start + len;
     let w: Vec<_> = lines.iter().map(|l| words(l)).collect();
-    if sec.clone().any(|i| w[i].len() >= 2 && w[i][0] == "game" && w[i][1].replace('\\', "/") == "citadel/addons") { return Ok(None); }
+    if sec.clone().any(|i| is_addons(&w[i])) { return Ok(None); }
+    if lines[sec.clone()].iter().any(|l| l.starts_with(OFF)) { return Ok(Some(lines.iter().map(|l| l.strip_prefix(OFF).unwrap_or(l)).collect())); }
     let at = sec.clone().find(|i| w[*i].len() >= 2 && ["game", "mod"].contains(&w[*i][0].as_str()) && w[*i][1] == "citadel").ok_or("gameinfo.gi doesn't list the citadel folder")?;
     let l = lines[at];
     let indent = &l[..l.len() - l.trim_start().len()];
@@ -100,18 +114,36 @@ pub fn patch_gameinfo(t: &str) -> Res<Option<String>> {
 }
 
 /// Makes sure addons load. Returns true if gameinfo.gi was changed (a backup is written first).
-pub fn ensure_gameinfo(citadel: &Path) -> Res<bool> {
+pub fn ensure_gameinfo(citadel: &Path) -> Res<bool> { edit_gameinfo(citadel, patch_gameinfo) }
+/// Switches addons off until `ensure_gameinfo` next runs.
+pub fn without_addons(citadel: &Path) -> Res<bool> { edit_gameinfo(citadel, hide_addons) }
+/// Whether "Start without mods" left addons switched off.
+pub fn addons_hidden(citadel: &Path) -> bool { fs::read(citadel.join("gameinfo.gi")).is_ok_and(|b| b.windows(OFF.len()).any(|w| w == OFF.as_bytes())) }
+
+fn edit_gameinfo(citadel: &Path, edit: fn(&str) -> Res<Option<String>>) -> Res<bool> {
     let p = citadel.join("gameinfo.gi");
     let raw = fs::read(&p).map_err(|e| format!("Can't read gameinfo.gi: {e}"))?;
     // Byte-preserving: the file isn't guaranteed to be UTF-8.
     let t: String = raw.iter().map(|b| *b as char).collect();
-    let Some(n) = patch_gameinfo(&t)? else { return Ok(false) };
+    let Some(n) = edit(&t)? else { return Ok(false) };
     let io = |e: std::io::Error| format!("Can't update gameinfo.gi: {e}");
     fs::write(citadel.join("gameinfo.gi.aimlock-backup"), &raw).map_err(io)?;
     let tmp = citadel.join("gameinfo.gi.aimlock-tmp");
     fs::write(&tmp, n.chars().map(|c| c as u8).collect::<Vec<_>>()).map_err(io)?;
     fs::rename(&tmp, &p).map_err(io)?;
     Ok(true)
+}
+
+/// Runs a program that comes with Windows, without a console window flashing up.
+pub(crate) fn windows_tool(name: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(std::env::var_os("SystemRoot").map_or_else(|| name.into(), |r| Path::new(&r).join("System32").join(name).into_os_string()));
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+    c.stdin(std::process::Stdio::null());
+    c
+}
+/// Whether Deadlock is open. Its packs can't be moved then.
+pub fn running() -> bool {
+    windows_tool("tasklist.exe").args(["/NH", "/FO", "CSV", "/FI", "IMAGENAME eq deadlock.exe"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("\"deadlock.exe\""))
 }
 
 #[cfg(windows)]

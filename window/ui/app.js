@@ -9,17 +9,18 @@ const PLAIN = [142, 112, 92];
 const SWATCHES = [[0, 255, 0], [255, 0, 0], [0, 140, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 128, 0], [255, 255, 255], [128, 255, 0], [255, 0, 110], [120, 60, 255], [0, 255, 150], [255, 200, 120], [160, 160, 170], [90, 20, 30], [15, 15, 18]];
 const SKIES = [['Game', 'Game default'], ['PitchBlack', 'Pitch black'], ['Custom', 'Custom']];
 const HITS = [['head', 'Headshot'], ['body', 'Body shot'], ['kill', 'Killing blow']];
-const PAGES = [['General', ['Home']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail']], ['Aim and sound', ['Crosshair', 'Sounds']], ['Pack', ['Pack and game folder']]];
+const PAGES = [['General', ['Home']], ['Mods', ['Mods library']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail']], ['Aim and sound', ['Crosshair', 'Sounds']], ['Pack', ['Pack and game folder']]];
 const ICONS = {
   Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
   'Map and sky': 'M2 15V8l4-2v9M6 15V3l5 2v10M11 15V8l5 2v5zM1 15h16', 'Texture detail': 'M2 3h14v12H2zM2 7h14M2 11h14M7 3v4M11 7v4M6 11v4', Crosshair: 'M9 2v4M9 12v4M2 9h4M12 9h4M9 8.9v.2',
   Sounds: 'M3 7v4h3l4 3V4L6 7zM13 6.5a4 4 0 0 1 0 5M15 4.5a7 7 0 0 1 0 9', 'Pack and game folder': 'M2 5h5l2 2h7v8H2z',
+  'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', down: 'M4 7l5 5 5-5',
   warn: 'M9 2l7.5 13.5h-15zM9 7v4M9 13.4v.1', ok: 'M3.5 9.5l3.5 3.500 7.500-8', plain: 'M9 8v5M9 5v.1M9 1.500a7.500 7.500 0 1 0 .01 0', shut: 'M4 4l10 10M14 4L4 14',
 };
 const icon = n => `<svg class="i" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 
 let cfg, info, aim;
-let st = { count: 0, game: null, heroes: [], installed: null, clashes: [], busy: null, same: false, empty: true };
+let st = { count: 0, game: null, heroes: [], installed: null, clashes: [], busy: null, same: false, empty: true, hidden: false };
 let page = 'Home', shown = null, slot = null, note = null, seen = false, preset = '';
 // The crosshair's last visible outline strength, for when a hidden part comes back.
 let edge = 0.8;
@@ -122,6 +123,7 @@ const mapWords = () => cfg.comp !== 'Off' ? 'Picked by comp mode' : cfg.map === 
 // ---- Pages ----
 const SET_ASIDE = 'Comp mode picks this. Your own choice comes back when it’s off.';
 const view = {
+  ...modPages,
   Home() {
     const mine = HITS.filter(([k]) => cfg[k].path).length;
     const words = { Heroes: 'Solid heroes on a plain, pale map.', Full: 'Solid heroes on a plain, pale map with almost no light or shadow.' }[cfg.comp] || (st.empty ? 'Everything looks the way the game made it.' : 'Your own colours, map and sounds.');
@@ -257,14 +259,14 @@ function shell() {
   $('#play').disabled = !st.game;
   const wins = st.clashes.filter(c => c.wins), m = $('#msg');
   const shut = `<button class="shut" data-do="shut" aria-label="Close message">${icon('shut')}</button>`;
-  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${wins.map(c => `pak${pad(c.pack)} (${files(c.files)})`).join(' and ')} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Pack and game folder' ? '' : '<button class="btn" data-do="go" data-v="Pack and game folder">See which</button>'}${shut}` : '';
+  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${wins.map(c => `pak${pad(c.pack)} (${files(c.files)})`).join(' and ')} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
   const html = st.busy ? `<p>${esc(st.busy[1])}</p><progress max="1" value="${st.busy[0]}" aria-label="Progress"></progress>`
     : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && page !== 'Pack and game folder' ? '<button class="btn" data-do="go" data-v="Pack and game folder">Choose folder</button>' : ''}${shut}` : lost;
   const was = m.hidden;
   m.hidden = !html; put(m, html);
   const mark = (c, t) => `<span class="${c}"><i></i>${t}</span>`;
   put($('#foot'), mark(st.game ? '' : 'w', !st.game ? 'Deadlock not found' : st.heroes.length ? `Deadlock found, ${st.heroes.length} heroes` : 'Deadlock found') + mark(st.installed ? '' : 'n', st.installed ? `Installed as ${st.installed.slice(0, 5)}` : 'Not installed')
-    + (wins.length ? `<button class="w" data-do="go" data-v="Pack and game folder"><i></i>${wins.length === 1 ? '1 conflict' : `${wins.length} conflicts`}</button>` : '') + `<span class="sp"></span><span>Works offline</span><span>Aimlock ${info.version}</span>`);
+    + (wins.length ? `<button class="w" data-do="go" data-v="Mods library"><i></i>${wins.length === 1 ? '1 conflict' : `${wins.length} conflicts`}</button>` : '') + `<span class="sp"></span><span>Works offline</span><span>Aimlock ${info.version}</span>`);
   if (was !== m.hidden) paint();
 }
 function render() {
@@ -273,13 +275,13 @@ function render() {
   if (shown === page) put(main, html); else { main.innerHTML = html; main.scrollTop = 0; shown = page; }
   shell(); paint();
 }
-function go(p) { page = p; render(); }
+function go(p) { page = p; render(); enter[p]?.(); }
 
 // ---- Input ----
 const act = {
-  go, minimise: () => invoke('minimise'), maximise: () => invoke('maximise'), close: async () => { await send(); invoke('close'); },
+  ...modActs, go, minimise: () => invoke('minimise'), maximise: () => invoke('maximise'), close: async () => { await send(); invoke('close'); },
   shut: () => { if (note) note = null; else seen = true; shell(); },
-  apply: async () => { note = null; seen = false; await send(); await invoke('apply'); }, deadlock: () => invoke('start_deadlock'),
+  apply: async () => { note = null; seen = false; await send(); await invoke('apply'); }, deadlock: () => invoke('start_deadlock', { plain: false }),
   hero: v => { slot = v || null; go('Heroes'); }, swatch: (v, d) => setColour(d.k, parseHex(v)), random: () => setColour('hero', toRgb([Math.random() * 360, 0.75 + Math.random() * 0.25, 1])),
   recolour: () => { cfg.recolour = !cfg.recolour; changed(); },
   preset: v => setColour('hero', cfg.presets[v][1]), unsave: v => { cfg.presets.splice(v, 1); changed(); },
@@ -303,6 +305,7 @@ document.addEventListener('input', e => {
   if (k === 'hex') { const c = parseHex(t.value); if (c) setColour(t.dataset.k, c); return; }
   if (k === 'hue') { const h = place(t.dataset.k); hsv[t.dataset.k] = [n, h[1], h[2]]; return setColour(t.dataset.k, toRgb(hsv[t.dataset.k])); }
   if (k === 'preset') { preset = t.value; return render(); }
+  if (k === 'profile') { called = t.value; return render(); }
   if (k in cfg.crosshair) return editAim(k, c => { c[k] = n; });
   if (k === 'Outline') return editAim(k, { Outline: n / 100 });
   if (k === 'Lines' || k === 'Dot') return editAim(k, { [k]: [n / 100, edge] });
@@ -313,6 +316,8 @@ document.addEventListener('input', e => {
 document.addEventListener('focusout', e => { if (e.target.dataset?.in === 'hex') e.target.value = hex(colourOf(e.target.dataset.k)); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'preset') return act.save();
+  if (e.key === 'Enter' && e.target.id === 'profile') return act.keep();
+  if (e.key === 'Enter' && e.target.dataset?.name) return e.target.blur();
   const f = e.target.dataset?.field, step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
   if (!f || !step) return;
   e.preventDefault();
@@ -338,12 +343,15 @@ addEventListener('resize', () => { if (cfg) paint(); });
 (async () => {
   await listen('state', ({ payload: v }) => {
     if (v.count <= st.count) return;
-    const part = s => JSON.stringify([s.game, s.heroes, s.installed, s.clashes, !!s.busy, s.empty]), fresh = part(v) !== part(st);
+    const part = s => JSON.stringify([s.game, s.heroes, s.installed, s.clashes, !!s.busy, s.empty, s.hidden]), fresh = part(v) !== part(st);
     if (v.busy && !st.busy) note = null;
+    const moved = v.game !== st.game || v.installed !== st.installed;
     st = v;
     if (!cfg) return;
     if (fresh) render(); else shell();
+    if (moved) enter[page]?.();
   });
+  await listen('tauri://drag-drop', ({ payload }) => { if (st.game && payload.paths.length) { go('Mods library'); mods({ Add: payload.paths }); } });
   await listen('note', ({ payload }) => { note = payload; if (cfg) shell(); });
   info = await invoke('start');
   ({ cfg, note } = info);

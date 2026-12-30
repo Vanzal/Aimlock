@@ -11,7 +11,7 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 ## Rules that must not break
 
 1. **Never modify Valve's files.** Open `pak01_*.vpk` and map files read-only. The one exception is `gameinfo.gi`, which `steam::ensure_gameinfo` edits only when addons are switched off, after writing a backup.
-2. **Never touch another mod's pack.** Only a pack containing `aimlock.json` (or the old `deadtint.json`) is ours. Overwrite and remove packs only through `steam::target` and `steam::installed`.
+2. **Never change what's inside another mod's pack.** Only a pack containing `aimlock.json` (or the old `deadtint.json`) is ours. Overwrite and remove it only through `steam::target` and `steam::installed`. Other packs are moved, renamed or deleted only by `src/mods.rs`, only when the user asks, and never while Deadlock runs. Packs another mod manager looks after stay locked until the user brings them over.
 3. **Always build from the installed game.** Don't embed game files, or cache them between runs. A Deadlock update must only require applying again.
 4. **Never commit game files, built packs or user sounds.** `.gitignore` covers `*.vpk` and `*.exe`, but check `git status` for extracted `*_c` files.
 5. **Write files atomically:** a temporary file, then a rename. A failed write must leave the old file intact.
@@ -31,12 +31,13 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/audio.rs` | Decodes, resamples, trims and compiles sounds; the Play button |
 | `src/pack.rs` | `Config`, and all decisions about which game files change |
 | `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
+| `src/mods.rs` | The mods library: lists, adds, orders, switches and deletes other mods' packs |
 | `src/main.rs` | The window. No file format logic here |
 | `src/scene.rs` | The street sketch in the window. Drawn shapes only, no game art |
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
 | `window/src/main.rs` | The new window (Tauri): settings file, game folder, worker threads and the commands the page calls |
-| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `scene.js` is the street sketch, `style.css` the look |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods pages, `scene.js` is the street sketch, `style.css` the look |
 | `tests/engine.rs` | All tests |
 
 Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
@@ -79,6 +80,8 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 **Guns.** Events in `soundevents/hero/` whose base chain ends at `Base.Weapon` (but not `Foley`) are changed. `volume` is in decibels. Zero percent also swaps the sounds for the game's own `sounds/common/null.vsnd`.
 
 **Crosshair.** Not part of the pack. The app makes a `DL.` code that the player pastes into Deadlock, so it never edits the game's settings files. `Config::same_pack` keeps crosshair edits from asking for a new Apply.
+
+**Mods library.** The files are the truth. A mod is on when its pack is `addons/pakNN_dir.vpk`, and off when it's in `game/citadel/aimlock/`. `library.json` in that folder holds only names, where a mod came from, and profiles, so never record there what's on. A pack's id is a checksum of its file list, except our own, which is always `look` because every Apply changes it. On, off, order and profiles all go through `mods::arrange`, which undoes every rename if one fails. "Start without mods" comments out the addons line in `gameinfo.gi`, and "Start Deadlock" restores it. Archives are opened with the `tar.exe` in Windows.
 
 **Hit sounds.** These replace `sounds/hit_indicators/damage_send_{crit,default,lethal}_*.vsnd_c` with 16-bit PCM. MP3 would add a delay at the start.
 

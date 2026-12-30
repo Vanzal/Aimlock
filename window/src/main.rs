@@ -1,6 +1,6 @@
 //! The window. The page in `ui/` holds the settings and sends every change here; this side saves them and runs the engine.
 #![windows_subsystem = "windows"]
-use aimlock::{audio, crosshair::Crosshair, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, steam, tex::Rgb, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, steam, tex::Rgb, vpk::{self, Vpk}};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}, time::Duration};
 use tauri::{window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -16,11 +16,11 @@ struct Clash { pack: u32, files: usize, wins: bool, heroes: usize }
 struct State {
     cfg: Config, stored: Config, saving: bool, applied: Option<Config>,
     game: Option<PathBuf>, heroes: Vec<Hero>, installed: Option<PathBuf>, clashes: Vec<Clash>,
-    busy: Option<(f32, String)>, note: Option<Note>, count: u64,
+    busy: Option<(f32, String)>, note: Option<Note>, hidden: bool, count: u64,
 }
 /// What the page shows. Views can arrive out of order, so the page keeps the one with the highest `count`.
 #[derive(Clone, Serialize)]
-struct View { count: u64, game: Option<String>, heroes: Vec<(String, String)>, installed: Option<String>, clashes: Vec<Clash>, busy: Option<(f32, String)>, same: bool, empty: bool }
+struct View { count: u64, game: Option<String>, heroes: Vec<(String, String)>, installed: Option<String>, clashes: Vec<Clash>, busy: Option<(f32, String)>, same: bool, empty: bool, hidden: bool }
 
 fn state(app: &AppHandle) -> MutexGuard<'_, State> { app.state::<Mutex<State>>().inner().lock().unwrap() }
 fn file_name(p: &Path) -> String { p.file_name().unwrap_or_default().to_string_lossy().into_owned() }
@@ -31,7 +31,7 @@ fn show(app: &AppHandle) {
         View {
             count: s.count, game: s.game.as_ref().map(|g| g.join("addons").display().to_string()), heroes: s.heroes.iter().map(|h| (h.id.clone(), h.name.clone())).collect(),
             installed: s.installed.as_deref().map(file_name), clashes: s.clashes.clone(), busy: s.busy.clone(),
-            same: s.installed.is_some() && s.applied.as_ref().is_some_and(|a| a.same_pack(&s.cfg)), empty: s.cfg.is_empty(),
+            same: s.installed.is_some() && s.applied.as_ref().is_some_and(|a| a.same_pack(&s.cfg)), empty: s.cfg.is_empty(), hidden: s.hidden,
         }
     };
     let _ = app.emit("state", v);
@@ -96,7 +96,8 @@ fn check(app: &AppHandle) {
         let own = packs.iter().find(|q| &q.1 == p).map_or(0, |q| q.0);
         steam::conflicts(&g, &files).into_iter().map(|(pack, n)| Clash { pack, files: n, wins: pack < own, heroes: at(pack).and_then(|q| Vpk::open(q).ok()).map_or(0, |q| q.names().filter(|f| f.starts_with("models/heroes") && files.contains(*f)).count()) }).collect()
     })).unwrap_or_default();
-    { let mut s = state(app); s.installed = mine; s.clashes = clashes; }
+    let hidden = steam::addons_hidden(&g);
+    { let mut s = state(app); s.installed = mine; s.clashes = clashes; s.hidden = hidden; }
     show(app);
 }
 
@@ -198,7 +199,66 @@ fn find_game(app: AppHandle) { match steam::detect() { Some(g) => open_game(&app
 #[tauri::command(async)]
 fn open_addons(app: AppHandle) { let g = state(&app).game.clone(); if let Some(g) = g { steam::launch(&g.join("addons").to_string_lossy()); } }
 #[tauri::command(async)]
-fn start_deadlock() { steam::launch("steam://rungameid/1422450"); }
+fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
+    let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
+    if steam::running() { return Err("Deadlock is already open.".into()); }
+    if plain { steam::without_addons(&g)?; } else { steam::ensure_gameinfo(&g)?; }
+    check(&app);
+    steam::launch("steam://rungameid/1422450");
+    Ok(())
+}
+
+/// Something to do to the mods. `Add` without files asks for some.
+#[derive(Deserialize)]
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver }
+#[derive(Serialize)]
+struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
+/// Does the job, if there is one, and returns the mods as they are afterwards.
+#[tauri::command(async)]
+fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods> {
+    let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
+    let job = match job {
+        Some(Job::Add(f)) if f.is_empty() => rfd::FileDialog::new().set_parent(&window).add_filter("Mods", &["vpk", "zip", "7z", "rar"]).pick_files().map(Job::Add),
+        j => j,
+    };
+    if let Some(job) = job {
+        {
+            let mut s = state(&app);
+            if s.busy.is_some() { return Err("Wait until Aimlock is done with the current job.".into()); }
+            s.busy = Some((0., match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", _ => "Updating your mods" }.into()));
+            s.note = None;
+        }
+        show(&app);
+        let r = change(&app, &g, job);
+        state(&app).busy = None;
+        check(&app);
+        match r? { t if t.is_empty() => {} t => say(&app, t, "ok") }
+    }
+    let heroes = state(&app).heroes.clone();
+    let (list, profiles) = mods::scan(&g, &heroes)?;
+    Ok(Mods { list, profiles })
+}
+fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
+    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver);
+    if moves && steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
+    let done = match job {
+        Job::Arrange(want) => mods::arrange(g, &want).map(|_| String::new()),
+        Job::Add(files) => {
+            for (i, f) in files.iter().enumerate() {
+                progress(app, i as f32 / files.len() as f32, &format!("Adding {}", file_name(f)));
+                mods::add(g, f, &f.file_stem().unwrap_or_default().to_string_lossy(), None, None)?;
+            }
+            Ok(if files.len() == 1 { format!("Added {}.", file_name(&files[0])) } else { format!("Added {} mods.", files.len()) })
+        }
+        Job::Download { id, file, replace } => mods::download(g, id, file, replace.as_deref(), &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
+        Job::Delete(id) => mods::delete(g, &id).map(|_| "Mod deleted.".into()),
+        Job::Rename(id, name) => mods::rename(g, &id, &name).map(|_| String::new()),
+        Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
+        Job::BringOver => mods::bring_over(g).map(|n| format!("Brought over {n} packs. From now on, change them here and not in Deadlock Mod Manager.")),
+    }?;
+    if moves { steam::ensure_gameinfo(g)?; }
+    Ok(done)
+}
 #[tauri::command(async)]
 fn choose_sound(window: WebviewWindow) -> Option<String> { rfd::FileDialog::new().set_parent(&window).add_filter("Sounds", &["ogg", "wav", "mp3"]).pick_file().map(|p| p.to_string_lossy().into_owned()) }
 #[tauri::command(async)]
@@ -221,7 +281,7 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, start_deadlock, choose_sound, play, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, start_deadlock, library, choose_sound, play, minimise, maximise, close])
         .setup(|app| {
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))

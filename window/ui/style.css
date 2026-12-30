@@ -150,6 +150,16 @@ input.hue::-webkit-slider-thumb { width: 8px; height: 22px; margin-top: -4px; bo
 .hit .more { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr auto; gap: 24px; align-items: center; }
 .hit .more .sl { grid-template-columns: auto minmax(0, 1fr) 46px; }
 .hit .b { display: flex; gap: 8px; }
+.mod { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.box > .mod:first-of-type { margin-top: 12px; }
+.mod small { display: block; font-size: 13px; color: var(--muted); }
+.mod small.warn { color: var(--warn); }
+.mod .b { display: flex; gap: 8px; }
+.mod input.name { height: 24px; margin-left: -7px; padding: 0 6px; background: none; border-color: transparent; font-weight: 600; text-overflow: ellipsis; }
+.mod input.name:hover, .mod input.name:focus { border-color: var(--line); background: var(--bg); }
+.btn.sq { width: 32px; padding: 0; justify-content: center; }
+.box .btn.bad { background: #c4314b; border-color: #c4314b; color: #fff; }
+.saved button[aria-pressed=true] { color: var(--ice); font-weight: 600; }
 dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 16px; margin: 12px 0 0; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

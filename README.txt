@@ -24,6 +24,10 @@ GOOD TO KNOW
 - The crosshair isn't part of the pack. Apply and Remove pack don't change it.
 - Settings are saved in %APPDATA%\Aimlock.
 - aimlock-window.exe is Aimlock's new window. It does the same things with the same settings. Keep WebView2Loader.dll next to it. It keeps its working files in %LOCALAPPDATA%\Aimlock, which are safe to delete.
+- The new window also has a Mods library page. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them up and down. Where two mods change the same thing, the higher one wins. Close Deadlock first.
+- Mods that are off are kept in the "aimlock" folder next to Deadlock's addons folder. Aimlock moves and renames mods but never changes what's inside them. Delete removes a mod for good.
+- Mods from Deadlock Mod Manager and CompLock show up locked. "Bring them over" lets Aimlock look after the ones from Deadlock Mod Manager.
+- "Start without mods" switches every mod off for that game, Aimlock's look included. "Start Deadlock" switches them on again.
 - Windows may warn about an unknown publisher, because the app isn't signed.
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use them at your own risk.

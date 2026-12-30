@@ -1,4 +1,4 @@
-use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, steam, tex, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, mods, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, steam, tex, vpk::{self, Vpk}};
 use std::path::Path;
 
 fn game() -> Option<Vpk> { Vpk::open(Path::new(&std::env::var("AIMLOCK_GAME").ok()?)).ok() }
@@ -92,12 +92,80 @@ fn gameinfo_gets_addons_once() {
     assert!(!n.replace("\r\n", "").contains('\n'));
     assert_eq!(steam::patch_gameinfo(&n).unwrap(), None);
     assert!(steam::patch_gameinfo("nothing").is_err());
+    // Playing without mods and then with them again leaves the file as it was.
+    let off = steam::hide_addons(&n).unwrap().unwrap();
+    assert_eq!(steam::hide_addons(&off).unwrap(), None);
+    assert_eq!(steam::patch_gameinfo(&off).unwrap().unwrap(), n);
     if let Ok(g) = std::env::var("AIMLOCK_GAME") {
         let real: String = std::fs::read(Path::new(&g).with_file_name("gameinfo.gi")).unwrap().iter().map(|b| *b as char).collect();
         assert_eq!(steam::patch_gameinfo(&real).unwrap(), None); // this PC already has addons enabled
         let off = real.lines().filter(|l| !l.contains("citadel/addons")).collect::<Vec<_>>().join("\n");
         assert!(steam::patch_gameinfo(&off).unwrap().unwrap().contains("citadel/addons"));
     }
+}
+
+#[test]
+fn mods_turn_on_off_and_change_order() {
+    let d = std::env::temp_dir().join("aimlock_mods"); let _ = std::fs::remove_dir_all(&d);
+    let (a, new) = (d.join("addons"), d.join("new")); for x in [&a, &new] { std::fs::create_dir_all(x).unwrap(); }
+    let pack = |p: &Path, files: &[&str], fill: u8| vpk::write(p, &files.iter().map(|f| (f.to_string(), vec![fill; 9])).collect()).unwrap();
+    pack(&a.join("pak03_dir.vpk"), &["sounds/a.vsnd_c", "maps/x.vpk", "modinfo.json"], 1);
+    pack(&a.join("pak05_dir.vpk"), &["sounds/b.vsnd_c", "modinfo.json"], 2);
+    std::fs::write(a.join("complock.json"), format!(r#"{{"files":{{"pak05_dir.vpk":{{"src":"hud.vpk","size":{}}}}}}}"#, std::fs::metadata(a.join("pak05_dir.vpk")).unwrap().len())).unwrap();
+    // Two versions of one mod, plus a pack that goes with either.
+    for (n, f, v) in [("a", "sounds/a.vsnd_c", 3), ("b", "sounds/a.vsnd_c", 4), ("c", "panorama/c.vxml_c", 5)] { pack(&new.join(format!("{n}_dir.vpk")), &[f], v); }
+    let zip = d.join("Ünï mod.zip");
+    if cfg!(windows) { assert!(std::process::Command::new("C:\\Windows\\System32\\tar.exe").args(["-a", "-cf"]).arg(&zip).arg("-C").arg(&d).arg("new").status().unwrap().success()); }
+    let list = || mods::scan(&d, &[]).unwrap().0;
+    let on = || list().into_iter().filter_map(|i| Some((i.slot?, i.name))).collect::<Vec<_>>();
+    let first = list();
+    assert_eq!((first[0].name.as_str(), first[0].owner, first[0].kinds.clone()), ("pak03", None, vec!["Sounds", "Map"]));
+    assert_eq!((first[1].name.as_str(), first[1].owner), ("hud", Some("CompLock")));
+    assert!(first[1].loses.is_empty()); // Both have a label file, which isn't a clash.
+    if !cfg!(windows) { return; }
+    let ids = mods::add(&d, &zip, "Mod", None, None).unwrap();
+    assert_eq!(on().into_iter().map(|x| x.0).collect::<Vec<_>>(), [3, 5, 6, 7]);
+    assert_eq!(list().iter().filter(|i| i.slot.is_none()).map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Mod (b)"]);
+    assert_eq!(list().iter().find(|i| i.id == ids[0]).unwrap().loses, [(first[0].id.clone(), 1)]);
+    // Moving one to the front leaves CompLock's pack alone.
+    let by = |n: &str| list().into_iter().find(|i| i.name == n).unwrap().id;
+    let want = [by("Mod (a)"), by("pak03"), by("hud"), by("Mod (c)")];
+    mods::arrange(&d, &want).unwrap();
+    assert_eq!(on(), [(1, "Mod (a)".to_string()), (3, "pak03".into()), (5, "hud".into()), (7, "Mod (c)".into())]);
+    // CompLock's pack can't be moved or deleted, even if it's asked for.
+    mods::profile(&d, "All", true).unwrap();
+    mods::arrange(&d, &[]).unwrap();
+    assert_eq!(on(), [(5, "hud".to_string())]);
+    assert!(mods::delete(&d, &want[2]).is_err());
+    assert_eq!(list().len(), 5);
+    let (_, p) = mods::scan(&d, &[]).unwrap();
+    mods::arrange(&d, &p[0].on).unwrap();
+    assert_eq!(on().len(), 4);
+    // A pack in use stays put, and so does everything else.
+    let before = on();
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let n = before.iter().find(|m| m.1 == "Mod (c)").unwrap().0;
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(1).open(a.join(format!("pak{n:02}_dir.vpk"))).unwrap();
+        assert!(mods::arrange(&d, &[]).unwrap_err().contains("Nothing was changed"));
+    }
+    assert_eq!(on(), before);
+    // An update takes the old version's place, in the order and in profiles.
+    pack(&new.join("a2_dir.vpk"), &["sounds/a.vsnd_c"], 9);
+    let id = mods::add(&d, &new.join("a2_dir.vpk"), "Mod 2", None, Some(&want[0])).unwrap();
+    assert_eq!(on()[0].1, "Mod 2");
+    assert!(new.join("a2_dir.vpk").is_file());
+    assert_eq!(mods::scan(&d, &[]).unwrap().1[0].on[0], id[0]);
+    // Adding one that's already on doesn't change the order.
+    let before = on();
+    mods::add(&d, &new.join("a2_dir.vpk"), "Mod 2", None, None).unwrap();
+    assert_eq!(on(), before);
+    mods::delete(&d, &id[0]).unwrap();
+    assert!(!on().iter().any(|m| m.1 == "Mod 2") && list().len() == 4);
+    std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
+    assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
+    assert!(!d.join("aimlock/unpacking").exists());
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]

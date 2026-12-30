@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod crosshair;
 pub mod kv3;
+pub mod mods;
 pub mod pack;
 pub mod res;
 pub mod steam;

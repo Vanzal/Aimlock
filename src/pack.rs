@@ -61,6 +61,10 @@ impl Config {
 
 #[derive(Clone)]
 pub struct Hero { pub id: String, pub name: String, model: String }
+impl Hero {
+    /// The game folder that holds the hero's model and materials.
+    pub fn folder(&self) -> &str { self.model.rsplit_once('/').map_or("", |x| x.0) }
+}
 
 /// Texture folders shared with effects, UI and gameplay. Changing one would leak into things the user didn't pick.
 fn shared(t: &str) -> bool { ["materials/default/", "materials/particle/", "materials/ui/", "materials/effects/", "materials/fx/", "materials/status/", "materials/water/", "materials/noise/"].iter().any(|p| t.starts_with(p)) }
@@ -253,7 +257,7 @@ impl Game {
     fn model_files(&self) -> BTreeSet<&String> { self.vpk.names().filter(|n| n.ends_with(".vmat_c") || n.ends_with(".vmdl_c")).collect() }
 
     fn hero_materials(&self, h: &Hero, by_dir: &BTreeSet<&String>) -> BTreeSet<String> {
-        let dir = h.model.rsplit_once('/').map_or("", |x| x.0).to_string() + "/";
+        let dir = h.folder().to_string() + "/";
         let mut m = BTreeSet::new();
         for n in by_dir.range::<String, _>(dir.clone()..).take_while(|n| n.starts_with(&dir)) {
             if n.ends_with(".vmat_c") { m.insert((*n).clone()); }
