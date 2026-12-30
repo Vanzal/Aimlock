@@ -63,7 +63,7 @@ impl Config {
 }
 
 #[derive(Clone)]
-pub struct Hero { pub id: String, pub name: String, model: String }
+pub struct Hero { pub id: String, pub name: String, pub(crate) model: String }
 impl Hero {
     /// The game folder that holds the hero's model and materials.
     pub fn folder(&self) -> &str { self.model.rsplit_once('/').map_or("", |x| x.0) }
@@ -72,10 +72,10 @@ impl Hero {
 /// Texture folders shared with effects, UI and gameplay. Changing one would leak into things the user didn't pick.
 fn shared(t: &str) -> bool { ["materials/default/", "materials/particle/", "materials/ui/", "materials/effects/", "materials/fx/", "materials/status/", "materials/water/", "materials/noise/"].iter().any(|p| t.starts_with(p)) }
 /// Troopers, bosses, turrets and pickups. Some hero materials and spare hero models borrow from them.
-fn gameplay(n: &str) -> bool { n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") }
+pub(crate) fn gameplay(n: &str) -> bool { n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") }
 /// Things players need to recognise.
 fn landmark(n: &str) -> bool { ["models/npc", "models/props_gameplay/", "models/heroes", "models/abilities/", "models/base/", "models/items/", "materials/default/", "materials/tools", "materials/particle/", "materials/skybox/", "materials/fx/", "materials/effects/", "materials/water/", "materials/status/", "models/particle/", "models/match_intro/"].iter().any(|p| n.starts_with(p)) }
-fn colour_param(n: &str) -> bool { n.starts_with("g_tColor") }
+pub(crate) fn colour_param(n: &str) -> bool { n.starts_with("g_tColor") }
 fn numbered(n: &str, base: &str) -> bool { n.strip_prefix(base).is_some_and(|r| r.chars().all(|c| c.is_ascii_digit())) }
 fn vec4(c: [f32; 3], w: f64) -> V { V::A(vec![V::F(c[0] as f64), V::F(c[1] as f64), V::F(c[2] as f64), V::F(w)]) }
 
@@ -91,13 +91,13 @@ const GLOW: f32 = 10.;
 const CLOAK: (&str, u32) = ("$cloakfactor", 0x29d0a0df);
 
 /// A decoded material with typed access to its parameter lists.
-struct Mat { r: Resource, d: V, repainted: bool }
+pub(crate) struct Mat { r: Resource, d: V, repainted: bool }
 impl Mat {
-    fn open(b: &[u8]) -> Res<Mat> { let r = Resource::parse(b)?; let d = r.kv(b"DATA")?; Ok(Mat { r, d, repainted: false }) }
+    pub(crate) fn open(b: &[u8]) -> Res<Mat> { let r = Resource::parse(b)?; let d = r.kv(b"DATA")?; Ok(Mat { r, d, repainted: false }) }
     fn shader(&self) -> &str { self.d.get("m_shaderName").and_then(V::str).unwrap_or("") }
-    fn value(&self, list: &str, field: &str, n: &str) -> Option<&V> { self.d.get(list)?.arr().iter().find(|p| p.get("m_name").and_then(V::str) == Some(n))?.get(field) }
-    fn flag(&self, n: &str) -> bool { self.value("m_intParams", "m_nValue", n).is_some_and(|v| v.num() != Some(0.)) }
-    fn textures(&self) -> Vec<(String, String)> {
+    pub(crate) fn value(&self, list: &str, field: &str, n: &str) -> Option<&V> { self.d.get(list)?.arr().iter().find(|p| p.get("m_name").and_then(V::str) == Some(n))?.get(field) }
+    pub(crate) fn flag(&self, n: &str) -> bool { self.value("m_intParams", "m_nValue", n).is_some_and(|v| v.num() != Some(0.)) }
+    pub(crate) fn textures(&self) -> Vec<(String, String)> {
         self.d.get("m_textureParams").map_or(&[][..], V::arr).iter().filter_map(|p| Some((p.get("m_name")?.str()?.to_string(), p.get("m_pValue")?.str()?.trim_start_matches("resource:").to_ascii_lowercase() + "_c"))).collect()
     }
     fn edit(&mut self, list: &str, val: &str, f: impl Fn(&str, &V) -> Option<V>) {
@@ -106,7 +106,7 @@ impl Mat {
             if let Some(v) = p.get(val).and_then(|v| f(&n, v)) { p.set(val, v); }
         }
     }
-    fn vectors(&mut self, f: impl Fn(&str, f64) -> Option<V>) { self.edit("m_vectorParams", "m_value", |n, v| f(n, v.arr().get(3).and_then(V::num).unwrap_or(0.))) }
+    pub(crate) fn vectors(&mut self, f: impl Fn(&str, f64) -> Option<V>) { self.edit("m_vectorParams", "m_value", |n, v| f(n, v.arr().get(3).and_then(V::num).unwrap_or(0.))) }
     /// Sets a value, adding it if the material doesn't list it.
     fn put(&mut self, name: &str, v: V) {
         let (list, field) = match &v { V::F(_) => ("m_floatParams", "m_flValue"), V::A(_) => ("m_vectorParams", "m_value"), V::S(..) => ("m_textureParams", "m_pValue"), V::Blob(_) => ("m_dynamicParams", "m_value"), _ => ("m_intParams", "m_nValue") };
@@ -217,7 +217,7 @@ impl Mat {
         }
         Ok(true)
     }
-    fn build(mut self) -> Res<Vec<u8>> {
+    pub(crate) fn build(mut self) -> Res<Vec<u8>> {
         if self.repainted { let l = self.d.get("m_textureParams").map_or(&[][..], V::arr).iter().filter_map(|p| Some(p.get("m_pValue")?.str()?.trim_start_matches("resource:").to_string())).collect(); self.r.set_refs(&l); }
         let d = std::mem::replace(&mut self.d, V::Null); self.r.set_kv(b"DATA", &d)?; Ok(self.r.build())
     }
@@ -226,14 +226,14 @@ impl Mat {
 /// A material's own tint, and whether the picture's alpha limits where it applies.
 type Tint = ([f32; 3], bool);
 
-pub struct Game { vpk: Vpk }
-type Files = BTreeMap<String, Vec<u8>>;
+pub struct Game { pub(crate) vpk: Vpk }
+pub type Files = BTreeMap<String, Vec<u8>>;
 pub type Progress<'a> = &'a (dyn Fn(f32, &str) + Sync);
 
 impl Game {
     pub fn open(citadel: &Path) -> Res<Game> { Ok(Game { vpk: Vpk::open(&citadel.join("pak01_dir.vpk"))? }) }
 
-    fn refs(&self, v: &Vpk, n: &str) -> Vec<String> {
+    pub(crate) fn refs(&self, v: &Vpk, n: &str) -> Vec<String> {
         let head = v.read_head(n, 1 << 16).ok();
         head.and_then(|b| res::refs(&b)).or_else(|| res::refs(&v.read(n).ok()?)).unwrap_or_default()
     }
@@ -257,9 +257,9 @@ impl Game {
         Ok(out)
     }
 
-    fn model_files(&self) -> BTreeSet<&String> { self.vpk.names().filter(|n| n.ends_with(".vmat_c") || n.ends_with(".vmdl_c")).collect() }
+    pub(crate) fn model_files(&self) -> BTreeSet<&String> { self.vpk.names().filter(|n| n.ends_with(".vmat_c") || n.ends_with(".vmdl_c")).collect() }
 
-    fn hero_materials(&self, h: &Hero, by_dir: &BTreeSet<&String>) -> BTreeSet<String> {
+    pub(crate) fn hero_materials(&self, h: &Hero, by_dir: &BTreeSet<&String>) -> BTreeSet<String> {
         let dir = h.folder().to_string() + "/";
         let mut m = BTreeSet::new();
         for n in by_dir.range::<String, _>(dir.clone()..).take_while(|n| n.starts_with(&dir)) {

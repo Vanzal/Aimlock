@@ -1,8 +1,8 @@
 //! Decodes user sounds, applies volume / pitch / trim, and writes compiled game sounds.
 use crate::{kv3::V, res::Resource, vpk::Res};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, path::Path};
-use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error, formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
+use std::{fs::File, io::Cursor, path::Path};
+use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error, formats::FormatOptions, io::{MediaSource, MediaSourceStream}, meta::MetadataOptions, probe::Hint};
 
 pub const RATE: u32 = 44100;
 const MAX_SECONDS: usize = 10;
@@ -13,12 +13,15 @@ pub struct Hit { pub path: String, pub volume: f32, pub pitch: f32, pub trim: bo
 impl Default for Hit { fn default() -> Self { Hit { path: String::new(), volume: 1., pitch: 0., trim: true } } }
 
 fn decode(p: &Path) -> Res<(u32, Vec<[f32; 2]>)> {
-    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = p.file_name().unwrap_or_default().to_string_lossy();
+    let f = File::open(p).map_err(|e| format!("Can't read {name}: {e}"))?;
+    decode_from(Box::new(f), p.extension().and_then(|e| e.to_str()), &name)
+}
+fn decode_from(f: Box<dyn MediaSource>, ext: Option<&str>, name: &str) -> Res<(u32, Vec<[f32; 2]>)> {
     let bad = |e: String| format!("Can't read {name}: {e}");
-    let f = File::open(p).map_err(|e| bad(e.to_string()))?;
     let mut hint = Hint::new();
-    if let Some(e) = p.extension().and_then(|e| e.to_str()) { hint.with_extension(e); }
-    let mut fm = symphonia::default::get_probe().format(&hint, MediaSourceStream::new(Box::new(f), Default::default()), &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
+    if let Some(e) = ext { hint.with_extension(e); }
+    let mut fm = symphonia::default::get_probe().format(&hint, MediaSourceStream::new(f, Default::default()), &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
         .map_err(|_| bad("not an OGG Vorbis, WAV or MP3 file".into()))?.format;
     let t = fm.default_track().ok_or_else(|| bad("no audio inside".into()))?;
     let id = t.id;
@@ -97,6 +100,26 @@ pub fn wav(s: &[[i16; 2]]) -> Vec<u8> {
     o.extend(b"data"); o.extend(n.to_le_bytes());
     for f in s { for x in f { o.extend(x.to_le_bytes()); } }
     o
+}
+
+/// One of the game's own compiled sounds, ready to play.
+pub fn unpack(b: &[u8]) -> Res<Vec<[i16; 2]>> {
+    let r = Resource::parse(b)?;
+    let c = r.kv(b"CTRL")?;
+    let snd = c.get("m_vSound").ok_or("The game's sound layout has changed")?;
+    let num = |k| snd.get(k).and_then(V::num).unwrap_or(0.) as u32;
+    let (rate, s) = match (snd.get("m_nFormat").and_then(V::str), num("m_nChannels")) {
+        (Some("MP3"), _) => decode_from(Box::new(Cursor::new(r.stream)), Some("mp3"), "that sound")?,
+        (Some("PCM16"), n @ 1..=2) => (num("m_nRate").max(8000), r.stream.chunks_exact(n as usize * 2).map(|f| { let at = |i: usize| i16::from_le_bytes([f[i], f[i + 1]]) as f32 / 32768.; [at(0), at(f.len() - 2)] }).collect()),
+        _ => return Err("That sound is stored in a way Aimlock can't play.".into()),
+    };
+    Ok(resample(&s, rate as f64 / RATE as f64).iter().map(|f| f.map(|x| (x.clamp(-1., 1.) * 32767.) as i16)).collect())
+}
+/// False if the game repeats this sound, which `compile` can't keep, or if it holds nothing. The start of the file is enough.
+pub fn plays_once(head: &[u8]) -> Option<bool> {
+    let c = Resource::parse(head).ok()?.kv(b"CTRL").ok()?;
+    let snd = c.get("m_vSound")?;
+    Some(snd.get("m_nLoopStart").and_then(V::num).is_none_or(|x| x < 0.) && snd.get("m_nChannels").and_then(V::num)? > 0.)
 }
 
 /// Puts new PCM audio into a copy of one of the game's own compiled sounds.

@@ -252,3 +252,28 @@ main > .stats { background: var(--panel); border: 1px solid var(--line); border-
 .buys li { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .buys time { width: 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .buys b { display: block; font-weight: 600; }
+
+/* Skin editor */
+.box.from { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.from label { display: flex; align-items: center; gap: 10px; color: var(--muted); min-width: 0; }
+.from select { max-width: 280px; background: var(--raise); }
+.from .ask { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.from .ask p { margin: 0; }
+.from .ask .b { display: flex; gap: 8px; }
+.skinview h4 { margin: 0; padding: 10px 12px 6px; font: 600 13px/1 "Segoe UI", sans-serif; color: var(--muted); }
+.flats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 12px; }
+.stage .flats canvas { height: auto; aspect-ratio: 1; border-radius: 6px; background: var(--bg); }
+.keep { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+.keep .btn { justify-content: center; }
+.stage .keep p { padding: 0; overflow-wrap: anywhere; }
+.stage .keep p.ok { color: var(--ok); }
+.cardpics { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px 12px; margin-top: 12px; }
+.cardpics > div { min-width: 0; }
+.cardpics canvas { display: block; width: 100%; height: 130px; object-fit: contain; border-radius: 8px; background: var(--bg); margin-bottom: 6px; }
+.cardpics b { display: block; line-height: 1.25; }
+.cardpics small { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardpics .b { display: flex; gap: 6px; margin-top: 6px; }
+.sound .more { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: center; }
+.sound .more .sl { grid-template-columns: auto minmax(0, 1fr) 46px; }
+.row.above2 { margin-top: 12px; }
+.box .row.pages { margin: 12px 0 0; }

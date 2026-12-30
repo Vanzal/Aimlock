@@ -32,12 +32,13 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/pack.rs` | `Config`, and all decisions about which game files change |
 | `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
 | `src/mods.rs` | The mods library: lists, adds, orders, switches and deletes other mods' packs |
+| `src/skin.rs` | The skin editor: finds a hero's textures, portraits and sounds in the game or a mod, and builds a new pack |
 | `src/main.rs` | The window. No file format logic here |
 | `src/scene.rs` | The street sketch in the window. Drawn shapes only, no game art |
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
 | `window/src/main.rs` | The new window (Tauri): settings file, game folder, worker threads and the commands the page calls |
-| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `scene.js` is the street sketch, `style.css` the look |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `scene.js` is the street sketch, `style.css` the look |
 | `tests/engine.rs` | All tests |
 
 Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
@@ -88,12 +89,15 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 **Store and Hero skins.** The page asks GameBanana's public API for lists and details. `mods::download` fetches the file itself with the `curl.exe` in Windows, picks up where it stopped when the server hangs up, and refuses one that GameBanana's virus scan hasn't cleared or whose checksum doesn't match. Sounds are numbered separately from mods, so an id always travels with its `sound` flag. An update is a file newer than every file the mod had when it was downloaded, and replaces all packs that came from the same download. `Mod/Multi` refuses the whole list if one mod was taken down, so `updates` drops that one and asks again. Hero skins wears a skin by moving its pack to the front, see `dress`. Pictures GameBanana covers stay covered unless the user asks.
 
+**Skin editor.** `Skin::build` copies the source pack without mod programs' labels and lays the changes on top, so the source is only ever read. `tex::repaint` recolours every stored size, keeps alpha and the header, and writes BC3 or BC1. Files another hero uses, or in another hero's folder, are left alone. `Adjust::apply` and `recolour` in `skin.js` must give the same result, or the preview lies.
+
 **Hit sounds.** These replace `sounds/hit_indicators/damage_send_{crit,default,lethal}_*.vsnd_c` with 16-bit PCM. MP3 would add a delay at the start.
 
 ## Traps
 
 - **Shared textures.** `materials/default/`, `materials/particle/` and similar are used across the whole game. `shared()` in `pack.rs` guards against replacing them. Extend it rather than working around it.
 - **Mip order.** Texture mips are stored smallest first, so the largest is at the end of the stream.
+- **Loading picture.** Extra record type 1 in a texture is a 32×32 BC3 stand-in, whatever the texture's shape. Change it with the texture, or the old colours show while loading.
 - **Pack size.** Light with heroes comes to about 1.8 GB. `vpk::write` refuses packs near 2 GB, because it isn't known whether the game can load them.
 - **KV3 types 26 and 27** are the constants 0 and 1. They have no stored value.
 - **Unlit heroes.** Heroes in comp mode keep their normal shader on purpose. It's the one that fades an invisible hero, and `F_UNLIT` isn't, so switching them would show players the game hides.
@@ -113,7 +117,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - Changed `kv3.rs` or `res.rs`: `check` must report `bad 0`.
 - Changed `pack.rs` or `tex.rs`: build a pack with `cli`, then run `inspect` on it.
 - Changed `src/main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
-- Changed `window/`: open the new window and look at all eight pages at 940 × 640 and maximised.
+- Changed `window/`: open the new window and look at every page at 940 × 640 and maximised.
 - A pack that parses can still look wrong. Only claim that something works in Deadlock if a person has seen it there.
 
 ## Style

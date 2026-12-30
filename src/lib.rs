@@ -4,6 +4,7 @@ pub mod kv3;
 pub mod mods;
 pub mod pack;
 pub mod res;
+pub mod skin;
 pub mod steam;
 pub mod tex;
 pub mod vpk;

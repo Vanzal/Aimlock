@@ -1,4 +1,4 @@
-use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, mods, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, steam, tex, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, mods, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, skin::{Edits, Side, Skin}, steam, tex::{self, Adjust}, vpk::{self, Vpk}};
 use std::path::Path;
 
 fn game() -> Option<Vpk> { Vpk::open(Path::new(&std::env::var("AIMLOCK_GAME").ok()?)).ok() }
@@ -845,4 +845,164 @@ fn packs_too_big_for_the_game_are_refused() {
     assert!(e.contains("2 GB"), "{e}");
     assert_eq!(std::fs::read(&p).unwrap(), b"old");
     std::fs::remove_file(&p).unwrap();
+}
+
+/// Average distance per channel between two lists of pixels, colour and alpha apart.
+fn apart(a: &[[u8; 4]], b: &[[u8; 4]]) -> (f64, f64) {
+    let sum = |k: std::ops::Range<usize>| a.iter().zip(b).map(|(x, y)| k.clone().map(|i| x[i].abs_diff(y[i]) as f64).sum::<f64>()).sum::<f64>() / (a.len() * k.len()) as f64;
+    (sum(0..3), sum(3..4))
+}
+fn unpack(s: &[u8], fmt: u8, w: usize, h: usize) -> Vec<[u8; 4]> {
+    let mut o = vec![0u32; w * h];
+    match fmt { 1 => texture2ddecoder::decode_bc1(s, w, h, &mut o), 2 => texture2ddecoder::decode_bc3(s, w, h, &mut o), 20 => texture2ddecoder::decode_bc7(s, w, h, &mut o), _ => panic!("format {fmt}") }.unwrap();
+    o.into_iter().map(|p| { let [b, g, r, a] = p.to_le_bytes(); [r, g, b, a] }).collect()
+}
+
+#[test]
+fn compressed_colours_stay_close() {
+    let (w, h) = (64, 64);
+    let mut seed = 7u32;
+    let mut random = || { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (seed >> 24) as u8 };
+    let gradient: Vec<[u8; 4]> = (0..w * h).map(|i| { let (x, y) = (i % w, i / w); [(x * 4) as u8, (y * 4) as u8, (255 - x * 2 - y * 2) as u8, (x * 4) as u8] }).collect();
+    // Grain on a coloured surface, and pixels with nothing in common, which no two end colours can hold.
+    let grain: Vec<[u8; 4]> = (0..w * h).map(|_| { let n = random() / 8; [150 + n, 90 + n, 40 + n, random()] }).collect();
+    let noise: Vec<[u8; 4]> = (0..w * h).map(|_| std::array::from_fn(|_| random())).collect();
+    for (name, px, most) in [("gradient", gradient, 2.5), ("grain", grain, 3.), ("noise", noise, 45.)] {
+        let (c, a) = apart(&px, &unpack(&tex::compress(w, h, &px), 2, w, h));
+        println!("{name}: colour {c:.2}, alpha {a:.2}");
+        assert!(c < most && a < 9., "{name} is off by {c} and its alpha by {a}");
+    }
+    // Plain surfaces are common, and a tint on a grey one would show.
+    for v in 0..=255u8 {
+        let p = [v, v, v, v];
+        let got = unpack(&tex::compress(4, 4, &[p; 16]), 2, 4, 4)[5];
+        assert!((0..4).all(|k| got[k].abs_diff(v) <= if k == 3 { 0 } else { 2 }), "{p:?} became {got:?}");
+    }
+    // A size that doesn't fill its last blocks.
+    let odd: Vec<[u8; 4]> = (0..50 * 50).map(|i| [(i % 50 * 5) as u8, 80, 20, 255]).collect();
+    assert!(apart(&odd, &unpack(&tex::compress(50, 50, &odd), 2, 50, 50)).0 < 3.);
+}
+
+#[test]
+fn skin_colours_change_as_asked() {
+    for hue in [-180., -75., 0., 33., 120., 180.] {
+        let a = Adjust { hue, ..Adjust::default() };
+        for g in [0f32, 0.2, 0.5, 1.] { assert_eq!(a.apply([g; 3]).map(|x| (x * 1000.).round()), [(g * 1000.).round(); 3], "grey moved at {hue}"); }
+    }
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+    assert!(near(Adjust { hue: 120., ..Adjust::default() }.apply([0.8, 0.1, 0.1]), [0.1, 0.8, 0.1]));
+    assert!(near(Adjust { hue: -120., ..Adjust::default() }.apply([0.8, 0.1, 0.1]), [0.1, 0.1, 0.8]));
+    let dull = Adjust { strength: 0., ..Adjust::default() }.apply([0.8, 0.1, 0.3]);
+    assert!((dull[0] - dull[1]).abs() < 1e-3 && (dull[1] - dull[2]).abs() < 1e-3);
+    assert!(near(Adjust { brightness: 0.5, ..Adjust::default() }.apply([0.8, 0.1, 0.3]), [0.4, 0.05, 0.15]));
+}
+
+fn citadel() -> Option<std::path::PathBuf> { game()?; Some(Path::new(&std::env::var("AIMLOCK_GAME").ok()?).parent()?.to_path_buf()) }
+
+#[test]
+fn skins_from_the_game_hold_only_what_changed() {
+    let (Some(v), Some(cit)) = (game(), citadel()) else { return };
+    let by = Adjust { hue: 140., strength: 1.1, brightness: 1.05 };
+    let s = Skin::open(&cit, "hero_dynamo", None).unwrap();
+    assert_eq!(s.shared, ["Deadman Danny"]);
+    let build = |e: Edits| s.build(&e, &|_, _| {});
+    let f = build(Edits { body: by, weapon: by, ..Edits::default() }).unwrap();
+    // Deadman Danny wears this one too.
+    let both = "models/heroes_wip/dynamo/materials/dynamo_gun_glass_metal_png_2fe2be0a.vtex_c";
+    assert!(v.has(both) && !f.contains_key(both) && !f.keys().any(|n| n.starts_with("materials/")));
+    let (mut seen, mut worst) = (0, 0f64);
+    for (n, b) in &f {
+        let (a, r) = (Resource::parse(&v.read(n).unwrap()).unwrap(), Resource::parse(b).unwrap());
+        if n.ends_with(".vmat_c") { r.kv(b"DATA").unwrap(); assert!(a.block(b"RERL").unwrap() == r.block(b"RERL").unwrap(), "{n} loads other files"); continue; }
+        assert!(sizes(&a) == sizes(&r), "{n} changed size");
+        let (da, dr) = (a.block(b"DATA").unwrap(), r.block(b"DATA").unwrap());
+        assert!(da.len() == dr.len() && da[..4] == dr[..4], "{n} has other settings");
+        let (w, h, mips) = sizes(&a);
+        let len = |fmt: u8, w: usize, h: usize| w.div_ceil(4) * h.div_ceil(4) * if fmt == 1 { 8 } else { 16 };
+        let (mut ea, mut er) = (a.stream.len(), r.stream.len());
+        for m in 0..mips {
+            let (w, h) = ((w >> m).max(1), (h >> m).max(1));
+            let (sa, sr) = (ea - len(da[26], w, h), er - len(dr[26], w, h));
+            let want: Vec<[u8; 4]> = unpack(&a.stream[sa..ea], da[26], w, h).into_iter().map(|p| { let c = by.apply([0, 1, 2].map(|i| p[i] as f32 / 255.)); [(c[0].min(1.) * 255.) as u8, (c[1].min(1.) * 255.) as u8, (c[2].min(1.) * 255.) as u8, p[3]] }).collect();
+            let (c, al) = apart(&want, &unpack(&r.stream[sr..er], dr[26], w, h));
+            // The smallest sizes squeeze a whole hero into a few blocks, so they're rougher.
+            assert!(c < if w.min(h) >= 256 { 5. } else { 16. } && al < 5., "{n} at {w}x{h}: colour off by {c}, alpha by {al}");
+            if m == 0 && w >= 1024 { worst = worst.max(c); }
+            (ea, er) = (sa, sr);
+        }
+        assert!(er == 0, "{n} has bytes left over");
+        seen += 1;
+    }
+    println!("{seen} textures in {} files, large ones off by at most {worst:.2}", f.len());
+    assert!(seen > 5);
+    // The two groups are apart, and doing nothing is refused.
+    let gun = build(Edits { weapon: by, ..Edits::default() }).unwrap();
+    assert!(!gun.is_empty() && gun.len() < f.len() && gun.keys().all(|n| f.contains_key(n)));
+    assert!(gun.keys().filter(|n| n.ends_with(".vtex_c")).all(|n| s.paints.iter().any(|p| p.file == *n && p.side == Side::Weapon)));
+    assert!(build(Edits::default()).unwrap_err().contains("first"));
+}
+
+#[test]
+fn every_hero_can_be_edited() {
+    let Some(cit) = citadel() else { return };
+    let (mut folders, mut armed) = (std::collections::BTreeMap::new(), 0);
+    let heroes = Game::open(&cit).unwrap().heroes(&cit).unwrap();
+    let skins: Vec<Skin> = std::thread::scope(|t| heroes.iter().map(|h| t.spawn(|| Skin::open(&cit, &h.id, None).unwrap())).collect::<Vec<_>>().into_iter().map(|j| j.join().unwrap()).collect());
+    for (h, s) in heroes.iter().zip(&skins) {
+        assert!(s.paints.iter().any(|p| p.side == Side::Body), "{} has nothing to colour", h.name);
+        assert_eq!(s.pictures.len(), 6, "{} lacks portraits", h.name);
+        assert!(s.sounds.iter().any(|x| x.weapon) && s.sounds.iter().any(|x| !x.weapon), "{} lacks sounds", h.name);
+        for x in &s.sounds { let d = x.id.splitn(4, '/').take(3).collect::<Vec<_>>().join("/"); assert_eq!(folders.entry(d).or_insert(h.id.clone()), &h.id, "{} got another hero's sounds", h.name); }
+        armed += s.paints.iter().any(|p| p.side == Side::Weapon) as usize;
+    }
+    println!("{armed} heroes have a weapon of their own");
+    assert!(armed >= 33);
+}
+
+#[test]
+fn skins_from_a_mod_leave_the_rest_alone() {
+    let (Some(v), Some(cit)) = (game(), citadel()) else { return };
+    let d = std::env::temp_dir().join("aimlock_skin"); let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("addons")).unwrap();
+    // A mod for Haze, with a texture in an unusual place and things that don't belong in a pack.
+    let s = Skin::open(&cit, "hero_haze", None).unwrap();
+    let mut f = s.build(&Edits { body: Adjust { brightness: 0.8, ..Adjust::default() }, ..Edits::default() }, &|_, _| {}).unwrap();
+    for n in ["complock.json", "aimlock.json", "addoninfo.txt", "node_modules/a/b.vjs_c", ".git/x"] { f.insert(n.into(), b"label".to_vec()); }
+    f.insert("sounds/vo/haze/own.vsnd_c".into(), b"not even a sound".to_vec());
+    f.insert("models/heroes_wip/abrams/abrams.vmdl_c".into(), v.read("models/heroes_wip/abrams/abrams.vmdl_c").unwrap());
+    let from = d.join("source.vpk");
+    vpk::write(&from, &f).unwrap();
+    let before = std::fs::read(&from).unwrap();
+    let s = Skin::open(&cit, "hero_haze", Some(&from)).unwrap();
+    let (png, wav) = (d.join("red.png"), d.join("tone.wav"));
+    image::RgbaImage::from_fn(300, 100, |x, _| image::Rgba([255, 0, 0, if x < 150 { 0 } else { 255 }])).save(&png).unwrap();
+    tone(wav.to_str().unwrap(), 440., 0.);
+    let sound = s.sounds.iter().find(|x| x.weapon).unwrap();
+    let e = Edits { weapon: Adjust { hue: 90., strength: 1., brightness: 1.5 }, pictures: [("card".to_string(), png)].into(), sounds: [(sound.id.clone(), audio::Hit { path: wav.to_str().unwrap().into(), ..audio::Hit::default() })].into(), ..Edits::default() };
+    let new = s.build(&e, &|_, _| {}).unwrap();
+    for n in ["complock.json", "aimlock.json", "addoninfo.txt", "node_modules/a/b.vjs_c", ".git/x"] { assert!(!new.contains_key(n), "{n} came along"); }
+    let card = "panorama/images/heroes/haze_card_psd.vtex_c";
+    let mine = |n: &String| n == card || sound.files.contains(n) || s.paints.iter().any(|p| p.side == Side::Weapon && p.file == *n) || n.ends_with(".vmat_c") && n.contains("gun");
+    for (n, b) in f.iter().filter(|(n, _)| n.contains('/') && !n.contains("node_modules") && !n.starts_with('.')) { assert!(mine(n) || new.get(n) == Some(b), "{n} changed"); }
+    assert!(new.keys().all(|n| f.contains_key(n) || mine(n)));
+    assert!(std::fs::read(&from).unwrap() == before, "the source changed");
+    // The portrait keeps its shape, and a see-through half stays that way in every size.
+    let (a, c) = (Resource::parse(&v.read(card).unwrap()).unwrap(), Resource::parse(&new[card]).unwrap());
+    assert!(sizes(&a) == sizes(&c) && a.stream.len() == c.stream.len() && a.block(b"DATA").unwrap()[2..4] == c.block(b"DATA").unwrap()[2..4]);
+    let (w, _, px) = tex::picture(&new[card], 512).unwrap();
+    assert!(px[..4] == [0, 0, 0, 0] && px[(w - 1) * 4..w * 4] == [255, 0, 0, 255], "{:?} {:?}", &px[..4], &px[(w - 1) * 4..w * 4]);
+    let heard = audio::unpack(&new[&sound.files[0]]).unwrap();
+    assert!((freq(&heard) - 440.).abs() < 5.);
+    // Saved as a mod of its own, and not twice.
+    let id = mods::make(&d, &new, "Mine").unwrap();
+    let (list, _) = mods::scan(&d, &Game::open(&cit).unwrap().heroes(&cit).unwrap()).unwrap();
+    assert!(list.iter().any(|m| m.id == id && m.name == "Mine" && m.slot == Some(1) && m.heroes.contains(&"hero_haze".to_string())));
+    assert!(mods::make(&d, &new, "Again").unwrap_err().contains("Mine"));
+    assert!(std::fs::read_dir(d.join("aimlock")).unwrap().flatten().all(|x| x.file_name() == "library.json"));
+    // Only the file in the pack may have the user's name for it, not where it was on their PC.
+    let raw = std::fs::read(d.join("addons/pak01_dir.vpk")).unwrap();
+    assert!(!raw.windows(12).any(|w| w == b"aimlock_skin"));
+    let bad = d.join("bad.png"); std::fs::write(&bad, b"no picture").unwrap();
+    assert!(s.show_png("card", &bad).unwrap_err().contains("bad.png isn't a PNG"));
+    std::fs::remove_dir_all(&d).unwrap();
 }

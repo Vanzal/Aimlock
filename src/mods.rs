@@ -2,7 +2,7 @@
 //!
 //! The files are the truth. A pack is on when it is `addons/pakNN_dir.vpk` and off when it is in `citadel/aimlock/`, and it is
 //! recognised by its contents. `library.json` only holds names, origins and profiles, so a crash or another manager can't make it wrong.
-use crate::{pack::Hero, steam::{self, windows_tool}, vpk::{Res, Vpk}};
+use crate::{pack::Hero, steam::{self, windows_tool}, vpk::{self, Res, Vpk}};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap, HashSet}, fs, path::{Path, PathBuf}, time::UNIX_EPOCH};
 
@@ -282,6 +282,22 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
         for g in gone.iter().filter(|g| !ids.contains(&g.id)) { delete(citadel, &g.id)?; }
     }
     Ok(ids)
+}
+
+/// Where a pack is now. Its number may have changed since it was listed.
+pub fn find(citadel: &Path, id: &str) -> Res<PathBuf> { packs(citadel, &library(citadel)?).into_iter().find(|p| p.item.id == id).map(|p| p.path).ok_or_else(|| "That mod isn't there any more.".into()) }
+
+/// Saves files as a new mod and turns it on. Returns its id.
+pub fn make(citadel: &Path, files: &BTreeMap<String, Vec<u8>>, name: &str) -> Res<String> {
+    fs::create_dir_all(home(citadel)).map_err(|e| format!("Can't create {}: {e}", home(citadel).display()))?;
+    let p = home(citadel).join("new.vpk");
+    let r = vpk::write(&p, files).and_then(|_| {
+        let id = Vpk::open(&p)?.id();
+        if let Some(o) = packs(citadel, &library(citadel)?).iter().find(|o| o.item.id == id) { return Err(format!("You already have exactly this mod. It's called {}.", o.item.name)); }
+        add(citadel, &p, name, None, None).map(|_| id)
+    });
+    let _ = fs::remove_file(&p);
+    r
 }
 
 /// Deletes a pack for good. Only packs we look after.

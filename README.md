@@ -15,6 +15,7 @@ A small Windows app that recolours Deadlock's heroes, map and sky, and swaps its
 - **Mods library** (new window only): add mods from .vpk, .zip, .7z or .rar files, switch them on and off, change which one wins, save profiles, and start Deadlock without mods
 - **Store** (new window only): find mods and sounds on [GameBanana](https://gamebanana.com/games/20948), install them, and check for updates
 - **Hero skins** (new window only): pick a skin for each hero, or shuffle them all
+- **Skin editor** (new window only): start from a hero's normal look or a skin you have, change its colours, portraits and sounds, and save it as a new mod
 - **Stats** (new window only): a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards, from [deadlock-api.com](https://deadlock-api.com)
 - **Pack:** apply, save or remove in one click. It uses a free addon slot, leaves other mods alone, and shows which ones change the same files
 

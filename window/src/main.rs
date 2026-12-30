@@ -1,9 +1,9 @@
 //! The window. The page in `ui/` holds the settings and sends every change here; this side saves them and runs the engine.
 #![windows_subsystem = "windows"]
-use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, steam, tex::Rgb, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, skin::{Edits, Paint, Picture, Skin}, steam, tex::Rgb, vpk::{self, Vpk}};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}, time::Duration};
-use tauri::{window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
+use tauri::{ipc::Response, window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 type Res<T> = Result<T, String>;
 
@@ -17,6 +17,8 @@ struct State {
     cfg: Config, stored: Config, saving: bool, applied: Option<Config>,
     game: Option<PathBuf>, heroes: Vec<Hero>, installed: Option<PathBuf>, clashes: Vec<Clash>,
     busy: Option<(f32, String)>, note: Option<Note>, hidden: bool, count: u64,
+    /// What the skin editor has open: the hero, the mod it starts from, and their files.
+    skin: Option<(String, Option<String>, Arc<Skin>)>,
 }
 /// What the page shows. Views can arrive out of order, so the page keeps the one with the highest `count`.
 #[derive(Clone, Serialize)]
@@ -70,6 +72,7 @@ fn open_game(app: &AppHandle, g: PathBuf) {
         if s.game.as_ref() != Some(&g) { s.applied = None; }
         s.cfg.game = g.to_string_lossy().into_owned();
         s.game = Some(g.clone());
+        s.skin = None;
         s.busy = Some((0., "Reading Deadlock's files".into()));
     }
     show(app);
@@ -216,6 +219,18 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
+fn begin(app: &AppHandle, words: &str) -> Res<()> {
+    {
+        let mut s = state(app);
+        if s.busy.is_some() { return Err("Wait until Aimlock is done with the current job.".into()); }
+        s.busy = Some((0., words.into()));
+        s.note = None;
+    }
+    show(app);
+    Ok(())
+}
+/// Packs may have moved, so the skin editor has to look for its own again.
+fn end(app: &AppHandle) { { let mut s = state(app); s.busy = None; s.skin = None; } check(app); }
 /// Does the job, if there is one, and returns the mods as they are afterwards.
 #[tauri::command(async)]
 fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods> {
@@ -225,16 +240,9 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
         j => j,
     };
     if let Some(job) = job {
-        {
-            let mut s = state(&app);
-            if s.busy.is_some() { return Err("Wait until Aimlock is done with the current job.".into()); }
-            s.busy = Some((0., match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", _ => "Updating your mods" }.into()));
-            s.note = None;
-        }
-        show(&app);
+        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", _ => "Updating your mods" })?;
         let r = change(&app, &g, job);
-        state(&app).busy = None;
-        check(&app);
+        end(&app);
         match r? { t if t.is_empty() => {} t => say(&app, t, "ok") }
     }
     let heroes = state(&app).heroes.clone();
@@ -267,6 +275,74 @@ fn choose_sound(window: WebviewWindow) -> Option<String> { rfd::FileDialog::new(
 #[tauri::command(async)]
 fn play(hit: audio::Hit) -> Res<()> { audio::play(audio::wav(&audio::render(&hit)?)); Ok(()) }
 
+// ---- Skin editor ----
+/// A hero's files, from the game or from a mod. The last one opened is kept, because the page asks for its pictures one by one.
+fn skin(app: &AppHandle, hero: String, source: Option<String>) -> Res<Arc<Skin>> {
+    let g = {
+        let s = state(app);
+        if let Some((h, m, k)) = &s.skin { if *h == hero && *m == source { return Ok(k.clone()); } }
+        s.game.clone().ok_or("Choose the Deadlock folder first.")?
+    };
+    let pack = source.as_ref().map(|id| mods::find(&g, id)).transpose()?;
+    let k = Arc::new(Skin::open(&g, &hero, pack.as_deref())?);
+    let mut s = state(app);
+    // Mods are moved while a job runs, so what was read then may be out of date.
+    if s.busy.is_none() && s.game.as_ref() == Some(&g) { s.skin = Some((hero, source, k.clone())); }
+    Ok(k)
+}
+#[derive(Serialize)]
+struct SkinParts { paints: Vec<Paint>, pictures: Vec<Picture>, sounds: Vec<(String, String, bool, usize)>, shared: Vec<String>, moulded: bool }
+#[tauri::command(async)]
+fn skin_open(app: AppHandle, hero: String, source: Option<String>) -> Res<SkinParts> {
+    let k = skin(&app, hero, source)?;
+    Ok(SkinParts { paints: k.paints.clone(), pictures: k.pictures.clone(), sounds: k.sounds.iter().map(|s| (s.id.clone(), s.name.clone(), s.weapon, s.files.len())).collect(), shared: k.shared.clone(), moulded: k.moulded })
+}
+/// Width and height as two bytes each, then the pixels. With `png`, the user's own picture as it will be cut.
+#[tauri::command(async)]
+fn skin_picture(app: AppHandle, hero: String, source: Option<String>, what: String, png: Option<PathBuf>) -> Res<Response> {
+    let k = skin(&app, hero, source)?;
+    let (w, h, px) = match png { Some(p) => k.show_png(&what, &p)?, None => k.show(&what)? };
+    Ok(Response::new([&(w as u16).to_le_bytes()[..], &(h as u16).to_le_bytes(), &px].concat()))
+}
+#[tauri::command(async)]
+fn skin_listen(app: AppHandle, hero: String, source: Option<String>, what: String) -> Res<()> { audio::play(audio::wav(&skin(&app, hero, source)?.listen(&what)?)); Ok(()) }
+#[tauri::command(async)]
+fn choose_picture(window: WebviewWindow) -> Option<String> { rfd::FileDialog::new().set_parent(&window).add_filter("PNG pictures", &["png"]).pick_file().map(|p| p.to_string_lossy().into_owned()) }
+/// Says what's wrong with a sound right after it was picked, and not only when saving.
+#[tauri::command(async)]
+fn check_sound(hit: audio::Hit) -> Res<()> { audio::render(&hit).map(|_| ()) }
+/// Makes the new mod and returns its id. That's empty for a file, and nothing if the user picked none.
+#[tauri::command(async)]
+fn skin_save(app: AppHandle, window: WebviewWindow, hero: String, source: Option<String>, edits: Edits, name: String, file: bool) -> Res<Option<String>> {
+    let name = name.trim();
+    if name.is_empty() && !file { return Err("Give the skin a name first.".into()); }
+    let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
+    let to = if file {
+        let Some(p) = rfd::FileDialog::new().set_parent(&window).set_file_name("pak01_dir.vpk").add_filter("Valve pack", &["vpk"]).save_file() else { return Ok(None) };
+        if p.exists() { return Err(format!("{} is already there. Pick another name or folder, so nothing gets lost.", file_name(&p))); }
+        Some(p)
+    } else {
+        if steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
+        None
+    };
+    begin(&app, "Reading the skin")?;
+    let go = || -> Res<Option<String>> {
+        // Read again, because the game or the mod may have changed since the page showed it.
+        let pack = source.as_ref().map(|id| mods::find(&g, id)).transpose()?;
+        let files = Skin::open(&g, &hero, pack.as_deref())?.build(&edits, &|f, s| progress(&app, f, s))?;
+        progress(&app, 0.95, "Writing the skin");
+        if let Some(p) = &to { vpk::write(p, &files)?; return Ok(Some(String::new())); }
+        let id = mods::make(&g, &files, name)?;
+        steam::ensure_gameinfo(&g)?;
+        Ok(Some(id))
+    };
+    let r = go();
+    end(&app);
+    let r = r?;
+    say(&app, to.map_or_else(|| format!("{name} is saved as a new mod."), |p| format!("Saved {}.", file_name(&p))), "ok");
+    Ok(r)
+}
+
 #[tauri::command]
 fn minimise(window: WebviewWindow) { let _ = window.minimize(); }
 #[tauri::command]
@@ -284,7 +360,7 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, choose_sound, play, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
         .setup(|app| {
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))
