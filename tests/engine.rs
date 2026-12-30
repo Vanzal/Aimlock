@@ -1,4 +1,4 @@
-use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, pack::{Config, Detail, Game, MapTheme}, res::Resource, steam, tex, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, steam, tex, vpk::{self, Vpk}};
 use std::path::Path;
 
 fn game() -> Option<Vpk> { Vpk::open(Path::new(&std::env::var("AIMLOCK_GAME").ok()?)).ok() }
@@ -116,6 +116,11 @@ fn never_touches_other_packs() {
     aimlock::vpk::write(&a.join("pak03_dir.vpk"), &f).unwrap();
     assert_eq!(steam::target(&d).unwrap(), a.join("pak03_dir.vpk"));
     assert_eq!(steam::installed(&d).unwrap(), a.join("pak03_dir.vpk"));
+    // The lower number wins in game, so only packs below ours take files from it.
+    let mut other = f.clone(); other.remove(steam::MARKER);
+    aimlock::vpk::write(&a.join("pak05_dir.vpk"), &other).unwrap();
+    assert_eq!(steam::conflicts(&d, &files), vec![(1, 1), (5, 1)]);
+    assert_eq!(steam::overridden(&d), vec![(1, 1)]);
     // A pack made under the app's old name is still recognised.
     f.remove(steam::MARKER);
     f.insert("deadtint.json".into(), b"{}".to_vec());
@@ -125,6 +130,18 @@ fn never_touches_other_packs() {
     steam::can_save(&a.join("pak03_dir.vpk")).unwrap();
     steam::can_save(&a.join("pak09_dir.vpk")).unwrap();
     for n in ["pak01_dir.vpk", "pak02_dir.vpk"] { assert!(steam::can_save(&a.join(n)).unwrap_err().contains(n)); }
+}
+
+/// Infernus's model has more than 64 blocks and lists its materials after them, so he was never coloured.
+#[test]
+fn finds_the_file_list_behind_many_blocks() {
+    let mut r = aimlock::res::Resource::parse(&[16u32, 12, 8, 0].map(u32::to_le_bytes).concat()).unwrap();
+    for _ in 0..90 { r.blocks.push((*b"MVTX", vec![7; 5])); }
+    let names = std::collections::BTreeSet::from(["models/a/coat.vmat".to_string(), "models/b/hat.vmat".to_string()]);
+    r.set_refs(&names);
+    let b = r.build();
+    assert_eq!(aimlock::res::refs(&b).unwrap().into_iter().collect::<std::collections::BTreeSet<_>>(), names);
+    assert_eq!(aimlock::res::Resource::parse(&b).unwrap().blocks.len(), 91);
 }
 
 /// Exported by Deadlock itself with the crosshair left at its defaults.
@@ -422,6 +439,242 @@ fn map_theme_keeps_cut_outs_visible() {
         }
     }
     assert!(seen > 10, "{seen}");
+}
+
+type Files = std::collections::BTreeMap<String, Vec<u8>>;
+const GREEN: tex::Rgb = [0, 255, 0];
+const PINK: tex::Rgb = [255, 60, 150];
+/// Recolouring is off here on purpose: comp mode paints heroes either way.
+fn comp_pack(comp: Comp) -> Option<(Vpk, Files)> {
+    let v = game()?;
+    let citadel = std::path::PathBuf::from(std::env::var("AIMLOCK_GAME").unwrap()).parent().unwrap().to_path_buf();
+    let c = Config { recolour: false, colour: GREEN, heroes: [("hero_haze".to_string(), PINK)].into(), comp, ..Config::default() };
+    let f = Game::open(&citadel).unwrap().build(&c, &citadel, &|_, _| {}).unwrap();
+    Some((v, f))
+}
+fn materials(f: &Files) -> impl Iterator<Item = (&String, V)> { f.iter().filter(|(n, _)| n.ends_with(".vmat_c")).map(|(n, b)| (n, material(b))) }
+/// Everything that belongs to a hero. Some of it is stored outside the heroes' own folders.
+fn hero_files() -> std::collections::BTreeSet<String> {
+    let citadel = std::path::PathBuf::from(std::env::var("AIMLOCK_GAME").unwrap()).parent().unwrap().to_path_buf();
+    Game::open(&citadel).unwrap().build(&Config::default(), &citadel, &|_, _| {}).unwrap().into_keys().collect()
+}
+fn textures(m: &V) -> Vec<(String, String)> {
+    m.get("m_textureParams").unwrap().arr().iter().map(|p| (p.get("m_name").and_then(V::str).unwrap().to_string(), p.get("m_pValue").and_then(V::str).unwrap().trim_start_matches("resource:").to_ascii_lowercase() + "_c")).collect()
+}
+fn vector(m: &V, name: &str) -> Option<[f32; 3]> {
+    let v = m.get("m_vectorParams")?.arr().iter().find(|p| p.get("m_name").and_then(V::str) == Some(name))?.get("m_value")?.arr();
+    Some(std::array::from_fn(|i| v[i].num().unwrap() as f32))
+}
+/// One pixel of a flat texture in the pack. `None` when the material still uses a picture from the game.
+fn texel(f: &Files, m: &V, param: &str) -> Option<[f32; 4]> {
+    let r = Resource::parse(f.get(&textures(m).into_iter().find(|t| t.0 == param)?.1)?).unwrap();
+    if sizes(&r) != (4, 4, 1) { return None; }
+    Some(std::array::from_fn(|i| r.stream[i] as f32 / 255.))
+}
+/// The colour a wall layer reflects, after the tints its shader applies.
+fn wall(f: &Files, m: &V, layer: &str) -> Option<[f32; 3]> {
+    let (c, get) = (texel(f, m, &format!("g_tColor{layer}"))?, |k: &str| number(m, &format!("{k}{layer}")));
+    assert!(get("g_nTextureColorTintMode").is_none_or(|x| x == 0.) && get("g_fVertexColorStrength") == Some(0.), "something else tints this wall");
+    let mask = if get("g_bMaskColorTint") == Some(0.) { 1. } else { c[3] };
+    let tint = vector(m, &format!("g_vColorTint{layer}")).unwrap_or([1.; 3]);
+    Some(std::array::from_fn(|i| tex::linear((c[i] * 255.).round() as u8) * (1. + (tint[i] - 1.) * mask)))
+}
+fn is_wall(m: &V) -> bool { ["environment_layer.vfx", "environment_blend.vfx"].contains(&m.get("m_shaderName").and_then(V::str).unwrap()) }
+fn layers(m: &V) -> Vec<&'static str> { ["1", "2", "3"].into_iter().filter(|i| textures(m).iter().any(|t| t.0 == format!("g_tColor{i}"))).collect() }
+/// What the game's shaders make of a surface, worked out from their compiled code: the light it gives off by itself, the colour that reflects light, and how metallic and rough it is.
+struct Surface { glow: [f32; 3], base: [f32; 3], metal: f32, rough: f32 }
+/// `None` when the surface is lit like any other.
+fn surface(f: &Files, m: &V, layer: &str) -> Option<Surface> {
+    let num = |k: &str, default: f32| number(m, &format!("{k}{layer}")).map_or(default, |x| x as f32);
+    let vec = |k: &str| vector(m, &format!("{k}{layer}")).unwrap_or([1.; 3]);
+    match m.get("m_shaderName").and_then(V::str).unwrap() {
+        "pbr.vfx" => {
+            let own = textures(m).iter().any(|t| t.0 == "g_tSelfIllumMask" && t.1.starts_with("materials/aimlock/"));
+            if number(m, "F_SELF_ILLUM") != Some(1.) || !own { return None; }
+            let (mask, scale) = (texel(f, m, "g_tSelfIllumMask")?[0], num("g_flSelfIllumScale", 0.));
+            assert!(mask == 1. && scale >= 1., "the picture underneath would show: mask {mask}, strength {scale}");
+            assert_eq!((num("g_flSelfIllumAlbedoFactor", 1.), vec("g_vSelfIllumFresnelMaskTint")), (0., [1.; 3]), "glow must not depend on the picture or the angle");
+            let cut = number(m, "F_ALPHA_TEST") == Some(1.);
+            let base = vec("g_vSelfIllumTint");
+            Some(Surface { glow: base.map(|x| x * scale), base, metal: if cut { texel(f, m, "g_tMetalness")?[0] } else { texel(f, m, "g_tColor")?[3] }, rough: texel(f, m, "g_tNormalRoughness")?[2] })
+        }
+        "environment_layer.vfx" | "environment_blend.vfx" => {
+            let (a, p) = (wall(f, m, layer)?, texel(f, m, &format!("g_tPacked{layer}"))?);
+            let (glow, tint) = (p[0] * num("g_fLayerSelfIllumScale", 1.), vec("g_vLayerSelfIllumTint"));
+            if glow == 0. { return None; }
+            // The game stores one colour and one strength, and the strength stops at 10.
+            let base: [f32; 3] = std::array::from_fn(|i| (a[i] * 0.1 + a[i] * glow * tint[i]) / (glow + 0.1));
+            Some(Surface { glow: base.map(|x| x * glow.min(10.)), base, metal: p[1], rough: texel(f, m, &format!("g_tNormalRoughness{layer}"))?[2] })
+        }
+        "environment_parallax_layered.vfx" => {
+            let (front, inner, pane) = (texel(f, m, "g_tMask")?[0], texel(f, m, "g_tMask2")?[0], texel(f, m, "g_tColor2")?);
+            assert_eq!((front, inner, pane), (0., 1., [1.; 4]), "another layer would show through");
+            let base = vector(m, "g_vEmissiveTint2").unwrap();
+            let glow = number(m, "g_flEmissiveLevel2").unwrap() as f32 * (base[0] * 0.2125 + base[1] * 0.7154 + base[2] * 0.0721);
+            // This shader has no metal, so a tenth of the light always counts.
+            Some(Surface { glow: base.map(|x| x * glow.min(10.)), base, metal: 1., rough: texel(f, m, "g_tNormalRoughness2")?[2] })
+        }
+        _ => None,
+    }
+}
+/// Fails unless the surface shows exactly `c` and light landing on it hardly counts.
+fn assert_flat(n: &str, s: &Surface, c: tex::Rgb) {
+    let want = tex::light(c);
+    for i in 0..3 { assert!((s.glow[i] - want[i]).abs() < 0.004 + want[i] * 0.02, "{n} shows {:?}, not {want:?}", s.glow); }
+    assert!(s.metal == 1. && s.rough == 1., "{n} still catches light: metal {}, roughness {}", s.metal, s.rough);
+    for i in 0..3 { assert!(s.base[i] <= want[i] * 0.102 + 0.0005, "{n} reflects too much light: {:?}", s.base); }
+}
+fn luma(c: [f32; 3]) -> f32 { c[0] * 0.2125 + c[1] * 0.7154 + c[2] * 0.0721 }
+
+#[test]
+fn comp_mode_is_part_of_the_pack() {
+    let old: Config = serde_json::from_str(r#"{"recolour":false}"#).unwrap();
+    assert!(old.comp == Comp::Off && old.is_empty());
+    let [some, full] = [Comp::Heroes, Comp::Full].map(|comp| Config { comp, ..old.clone() });
+    assert!(!some.same_pack(&full));
+    for c in [some, full] {
+        assert!(!c.is_empty() && !c.same_pack(&old));
+        assert_eq!(c.sky_colour(), Some([0; 3]));
+        // It paints heroes, map and sky itself. The player's own map and sky wait until it's off.
+        assert!(c.same_pack(&Config { recolour: true, map: MapTheme::CyberMono, sky: Sky::Custom, ..c.clone() }));
+        assert!(!c.same_pack(&Config { colour: PINK, ..c.clone() }) && !c.same_pack(&Config { detail: Detail::Light, ..c.clone() }));
+    }
+}
+
+#[test]
+fn flat_colours_show_as_picked() {
+    let Some(v) = game() else { return };
+    // Runs the game's own tone curve forwards, so this also notices if an update changes the curve.
+    let d = material(&v.read("postprocessing/basepostprocess_deadlock.vpost_c").unwrap());
+    let p = |k: &str| d.get("m_toneMapParams").unwrap().get(k).and_then(V::num).unwrap();
+    let (a, b, c, t, e, f) = (p("m_flShoulderStrength"), p("m_flLinearStrength"), p("m_flLinearAngle"), p("m_flToeStrength"), p("m_flToeNum"), p("m_flToeDenom"));
+    let curve = |x: f64| (x * (a * x + c * b) + t * e) / (x * (a * x + b) + t * f) - e / f;
+    let shown = |l: f32| { let x = (l as f64 * 2.8 * p("m_flExposureBias").exp2()).min(p("m_flWhitePoint")); let y = curve(x) / curve(p("m_flWhitePoint")); 255. * if y <= 0.0031308 { 12.92 * y } else { 1.055 * y.powf(1. / 2.4) - 0.055 } };
+    for want in [GREEN, PINK, [255; 3], [190; 3], [130; 3], [40, 60, 20], [3, 2, 1], [0; 3]] {
+        let l = tex::light(want);
+        for i in 0..3 { assert!((shown(l[i]) - want[i] as f64).abs() < 1., "{want:?} shows as {}", shown(l[i])); }
+        // Brighter than this and the game adds a halo.
+        assert!(l.iter().all(|x| (0. ..=1.).contains(x)), "{l:?}");
+    }
+}
+
+#[test]
+fn texture_lists_are_written_like_the_games() {
+    let Some(v) = game() else { return };
+    let mut seen = 0;
+    for n in v.names().filter(|n| n.ends_with(".vmat_c") && n.starts_with("models/")) {
+        let mut r = Resource::parse(&v.read(n).unwrap()).unwrap();
+        let Ok(was) = r.block(b"RERL").cloned() else { continue };
+        let names = r.kv(b"DATA").unwrap().get("m_textureParams").unwrap().arr().iter().map(|p| p.get("m_pValue").and_then(V::str).unwrap().trim_start_matches("resource:").to_string()).collect();
+        r.set(b"RERL", vec![]);
+        r.set_refs(&names);
+        assert!(*r.block(b"RERL").unwrap() == was, "{n}");
+        seen += 1;
+    }
+    assert!(seen > 1000, "{seen}");
+}
+
+#[test]
+fn comp_mode_makes_heroes_flat() {
+    let Some((v, f)) = comp_pack(Comp::Heroes) else { return };
+    let (mut flat, mut cut) = (0, 0);
+    for (n, m) in materials(&f).filter(|(n, _)| n.starts_with("models/heroes")) {
+        let on = |k: &str| number(&m, k).is_some_and(|x| x != 0.);
+        let scripted = m.get("m_dynamicParams").is_some_and(|l| l.arr().iter().any(|p| p.get("m_name").and_then(V::str).is_some_and(|k| k.contains("SelfIllum"))));
+        let s = surface(&f, &m, "1");
+        // Ghostly parts and effects the game drives itself must stay as they are.
+        if ["F_TRANSLUCENT", "F_ADDITIVE_BLEND", "F_ADVANCED_TRANSLUCENCY", "F_GLASS", "F_UNLIT", "F_CLOAK"].iter().any(|k| on(k)) || scripted { assert!(s.is_none(), "{n} would turn solid"); continue; }
+        if m.get("m_shaderName").and_then(V::str) != Some("pbr.vfx") { continue; }
+        let s = s.unwrap_or_else(|| panic!("{n} is still shaded"));
+        assert_flat(n, &s, if (s.glow[2] - tex::light(PINK)[2]).abs() < 0.01 { PINK } else { GREEN });
+        if on("F_USE_NPR_LIGHTING") {
+            assert_eq!(texel(&f, &m, "g_tTintMaskRimLightMask").map(|t| t[1]), Some(0.), "{n} keeps its bright edge");
+            assert_eq!(texel(&f, &m, "g_tNprOutlineMask").map(|t| t[0]), Some(0.), "{n} keeps its ink outline");
+            // Sunlight from behind puts a white edge on any surface with reflections, however rough or dark.
+            assert!(on("F_NO_SPECULAR_AT_FULL_ROUGHNESS"), "{n} keeps white reflections");
+        }
+        // A cut-out without its own picture would become a solid card.
+        if on("F_ALPHA_TEST") { cut += 1; let t = textures(&m).into_iter().find(|t| t.0 == "g_tColor").unwrap().1; assert!(v.has(&t) && !f.contains_key(&t), "{n} lost its shape"); }
+        flat += 1;
+    }
+    assert!(flat > 350 && cut > 10, "{flat} flat, {cut} cut out");
+    let haze = surface(&f, &material(&f["models/heroes_staging/haze/materials/hazev2.vmat_c"]), "1").unwrap();
+    assert_flat("Haze", &haze, PINK);
+    // Infernus's model keeps its materials in another folder.
+    let coat = surface(&f, &material(&f["models/heroes_staging/inferno_v4/materials/inferno_clothes.vmat_c"]), "1").unwrap();
+    assert_flat("Infernus", &coat, GREEN);
+    // Spare models in hero folders borrow from troopers and turrets, which must keep their normal look.
+    let leaked: Vec<_> = hero_files().into_iter().filter(|n| n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") || n.starts_with("materials/") && n.ends_with(".vmat_c")).collect();
+    assert!(leaked.is_empty(), "{leaked:?}");
+}
+
+#[test]
+fn comp_mode_makes_the_map_flat() {
+    let Some((v, f)) = comp_pack(Comp::Full) else { return };
+    let (heroes, mut seen, mut shades) = (hero_files(), 0, std::collections::BTreeSet::new());
+    for (n, m) in materials(&f).filter(|(n, _)| !heroes.contains(*n)) {
+        let shader = m.get("m_shaderName").and_then(V::str).unwrap();
+        if ["models/backdrop/", "models/clouds/", "models/factory/factory_pollution_cloud"].iter().any(|p| n.starts_with(p)) { continue; }
+        for i in if is_wall(&m) { layers(&m) } else if shader == "environment_parallax_layered.vfx" { vec![""] } else { continue } {
+            let s = surface(&f, &m, i).unwrap_or_else(|| panic!("{n} layer {i} is still shaded"));
+            let c = std::array::from_fn(|k| (0..=255).min_by(|a, b| (tex::light([*a; 3])[0] - s.glow[k]).abs().total_cmp(&(tex::light([*b; 3])[0] - s.glow[k]).abs())).unwrap());
+            assert_flat(n, &s, c);
+            assert!(c.iter().all(|x| (60..=245).contains(x)), "{n} isn't pale: {c:?}");
+            shades.insert(c);
+            seen += 1;
+        }
+    }
+    // Doors, windows and corners would disappear if everything had one colour.
+    assert!(seen > 400 && shades.len() > 40, "{seen} surfaces, {} colours", shades.len());
+    let shown = |n: &str| luma(surface(&f, &material(&f[n]), "1").unwrap().glow);
+    assert!(shown("materials/asphalt/asphalt_broadway_01.vmat_c") * 1.2 < shown("materials/brick/brick_wall01.vmat_c"), "the road should be darker than walls");
+    // White plaster and dark blue paint share one white picture. Only the material's own tint tells them apart.
+    assert!(shown("materials/flat/flat_generic_dark_blue_01_layer.vmat_c") * 1.5 < shown("materials/flat/flat_generic_brass_01_layer.vmat_c"), "tinted walls lost their colour");
+    // Things players need to recognise, and pictures those share with the map, stay as they are.
+    for n in f.keys().filter(|n| !heroes.contains(*n)) { assert!(!["models/npc", "models/props_gameplay/", "models/abilities/", "models/items/"].iter().any(|p| n.starts_with(p)), "{n} should stay as it is"); }
+    for n in f.keys().filter(|n| n.starts_with("materials/aimlock/")) { assert!(!v.has(n), "{n} belongs to the game"); }
+}
+
+#[test]
+fn comp_mode_heroes_only_keeps_the_maps_light() {
+    let Some((_, f)) = comp_pack(Comp::Heroes) else { return };
+    let (heroes, full) = (hero_files(), comp_pack(Comp::Full).unwrap().1);
+    let mut seen = 0;
+    for (n, m) in materials(&f).filter(|(n, _)| !heroes.contains(*n)) {
+        if ["models/backdrop/", "models/clouds/", "models/factory/factory_pollution_cloud"].iter().any(|p| n.starts_with(p)) { continue; }
+        for i in if is_wall(&m) { layers(&m) } else { vec!["1", ""] } { assert!(surface(&f, &m, i).is_none(), "{n} lost its shading"); }
+        if !is_wall(&m) { continue; }
+        for i in layers(&m) {
+            // Switching between the two choices must not change what colour a wall is.
+            let (lit, glow) = (wall(&f, &m, i).unwrap_or_else(|| panic!("{n} layer {i} kept its picture")), surface(&full, &material(&full[n]), i).unwrap().glow);
+            let c: tex::Rgb = std::array::from_fn(|k| (0..=255).min_by(|a, b| (tex::linear(*a) - lit[k]).abs().total_cmp(&(tex::linear(*b) - lit[k]).abs())).unwrap());
+            for k in 0..3 { assert!((tex::light(c)[k] - glow[k]).abs() < 0.004 + glow[k] * 0.02, "{n} layer {i}: {c:?} lit, {glow:?} without light"); }
+            assert_eq!(texel(&f, &m, &format!("g_tPacked{i}")).map(|p| p[1]), Some(0.), "{n} would look like metal");
+            seen += 1;
+        }
+    }
+    assert!(seen > 400, "{seen}");
+}
+
+#[test]
+fn comp_mode_clears_the_snow_and_sky() {
+    for comp in [Comp::Heroes, Comp::Full] {
+        let Some((_, f)) = comp_pack(comp) else { return };
+        // The snow's own height limit. No part of any map is this low.
+        assert!(number(&material(&f["materials/dev/citadel_snow.vmat_c"]), "g_flMaxHeight").unwrap() < -100000.);
+        let sky: Vec<_> = f.iter().filter(|(n, b)| n.ends_with(".vtex_c") && Resource::parse(b).unwrap().block(b"DATA").unwrap()[2] & 0x10 != 0).collect();
+        assert!(!sky.is_empty() && sky.iter().all(|(_, b)| Resource::parse(b).unwrap().block(b"DATA").unwrap()[4..16] == [0; 12]));
+        // A texture the material doesn't list never loads, and a missing one shows as an error pattern.
+        let v = game().unwrap();
+        for (n, m) in materials(&f) {
+            let used: std::collections::BTreeSet<String> = textures(&m).into_iter().map(|t| t.1).collect();
+            assert_eq!(res::refs(&f[n]).unwrap().into_iter().map(|t| t + "_c").collect::<std::collections::BTreeSet<_>>(), used, "{n}");
+            // One of the game's own materials names a texture that isn't there, so only new names count.
+            let was = res::refs(&v.read(n).unwrap()).unwrap();
+            for t in used { assert!(v.has(&t) || f.contains_key(&t) || was.contains(&t.trim_end_matches("_c").to_string()), "{n} uses {t}, which doesn't exist"); }
+            for (l, k) in [("m_intParams", "m_name"), ("m_floatParams", "m_name"), ("m_vectorParams", "m_name"), ("m_textureParams", "m_name")] { let names: Vec<String> = m.get(l).unwrap().arr().iter().map(|p| p.get(k).and_then(V::str).unwrap().to_ascii_lowercase()).collect(); assert!(names.windows(2).all(|w| w[0] < w[1]), "{n}: {l} is out of order"); }
+        }
+    }
 }
 
 #[test]

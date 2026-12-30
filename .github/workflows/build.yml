@@ -1,0 +1,42 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # MSYS2 ships with the runner but has no compiler. build.rs needs windres.
+      - name: Install MinGW-w64
+        run: |
+          "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-gcc
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      # AIMLOCK_GAME is never set here, so the checks against real game files are skipped.
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked --bin aimlock
+      - name: Collect the app and its licences
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/aimlock.exe, README.txt, LICENSE, assets/OFL.txt dist -ErrorAction Stop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aimlock-windows
+          path: dist
+          if-no-files-found: error

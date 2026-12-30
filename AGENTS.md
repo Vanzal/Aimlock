@@ -59,6 +59,8 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 **Map.** Materials come from the references inside `maps/dl_midtown.vpk` and the practice maps (`new_player_basics.vpk`, `hero_testing.vpk`), plus models named in their entity data. Gameplay objects are skipped by `landmark` in `pack.rs`. The winter snow is `materials/dev/citadel_snow.vmat_c`, which no map mentions.
 
+**Comp mode.** `Mat::flatten` in `pack.rs` swaps a solid material's textures for three tiny ones of our own, `materials/aimlock/*.vtex_c`, and puts the colour in the material's settings. To remove shading, the colour becomes a faint tint (a tenth of it) that glows at 10, the most the game's lighting pass can store, so light landing on it adds next to nothing. Full metalness removes soft light, full roughness (with `F_NO_SPECULAR_AT_FULL_ROUGHNESS` on heroes) removes highlights, and black masks remove the rim light and ink outline. See-through materials and ones whose glow the game scripts are skipped. Map colours are each texture's average, from its header, washed out by `tex::pale`. "Heroes only" gives walls the same colours but leaves them lit. The snow is switched off with its own height limit, `g_flMaxHeight`.
+
 **Sky.** Every sky material's cubemap becomes one flat BC6H colour. The ambient lighting stored in the texture is kept on purpose, so heroes stay lit.
 
 **Texture detail.** `Game::shrink` runs last and skips every texture a colour or theme already replaced. It drops the largest stored sizes, so nothing is re-encoded and the big sizes are never read. Flat goes down to 4×4 for surfaces, but keeps 256 for masks, cut-outs, overlays and `landmark` materials. `tex::shrink` leaves a texture alone if its layout is unfamiliar. Hero textures change only with the heroes switch.
@@ -75,11 +77,15 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - **Mip order.** Texture mips are stored smallest first, so the largest is at the end of the stream.
 - **Pack size.** Light with heroes comes to about 1.8 GB. `vpk::write` refuses packs near 2 GB, because it isn't known whether the game can load them.
 - **KV3 types 26 and 27** are the constants 0 and 1. They have no stored value.
+- **Unlit heroes.** Heroes in comp mode keep their normal shader on purpose. It's the one that fades an invisible hero, and `F_UNLIT` isn't, so switching them would show players the game hides.
+- **Texture lists.** A material only loads textures named in its `RERL` block. `Mat::paint` makes `build` rewrite that list with `Resource::set_refs`.
+- **Tone curve.** A surface without shading still goes through the game's tone curve. `tex::light` undoes it, and a test compares its numbers with the installed game.
 - **Missing material settings aren't off.** Materials list only what differs from the shader's default, and tints, vertex colour and overlays default to on. Use `Mat::off`, not `edit`, to turn one off.
 - **Colour texture alpha** is the tint mask in `environment_*` shaders, metalness in solid `pbr` and visibility in cut-outs.
 - **KV3 counts matter.** The object and array counts in the header match Valve's own. `check` compares them.
 - **Colour space.** Texture bytes are sRGB. Material tints are treated as linear, see `tex::linear`.
-- **Pack order.** The app assumes the lower pack number wins a conflict. That hasn't been confirmed in game.
+- **Pack order.** The lower pack number wins a conflict, confirmed in game. `steam::overridden` finds what ours loses, and Apply warns about it.
+- **Block counts.** Detailed hero models have hundreds of blocks (Solomon has 640), and the list of materials comes near the end. Never cap the count.
 
 ## Checking your work
 

@@ -4,17 +4,20 @@ Recolour Deadlock's heroes, map, sky and hit sounds. Works offline. Windows 10/1
 HOW TO USE
 1. Close Deadlock.
 2. Run Aimlock.exe. It finds Deadlock through Steam. If it can't, open the Pack tab and choose the Deadlock folder.
-3. Pick your colours, map, sky, texture detail and sounds.
+3. Pick your colours, map, sky, texture detail and sounds, or switch on comp mode.
 4. Click Apply, then Start Deadlock.
 5. For a crosshair, design one on the Crosshair tab and click Copy code. In Deadlock, open Settings, Game, Reticle and click "Paste & apply code".
 
 GOOD TO KNOW
 - The street on the left is a sketch of your colours, not a game screenshot. The game will look different.
 - Everything goes into one addon pack (pakNN_dir.vpk) in Deadlock's addons folder. The first free number is used, and other mods are never changed.
+- If another mod changes the same files and has a lower pack number, its version shows instead of Aimlock's. Mods that remove cloth or simplify the map do this. Apply tells you which packs, and turning those mods off fixes it.
 - Remove pack (on the Pack tab) deletes only Aimlock's own pack.
 - If addons aren't switched on in gameinfo.gi, Aimlock adds the line and keeps a copy as gameinfo.gi.aimlock-backup.
 - The pack is built from your installed game files. After a Deadlock update, open Aimlock and apply again.
 - Map themes also paint the practice maps and the winter snow.
+- Comp mode (on the Map & sky tab) makes heroes solid in your colours, on a plain pale map with a black sky and no snow. "Heroes only" keeps the map's light and shadow. "Full" removes them too. Your own map and sky choices come back when you turn it off.
+- Comp mode can't give each team its own colour, because the game uses the same files for both. Glass, effects, shops and objectives keep their normal look.
 - Texture detail (on the Map & sky tab) uses smaller copies of the game's textures. It helps most when your graphics card is short of memory, and may change little otherwise. Light makes a large pack, up to about 1.8 GB with heroes.
 - Gun volume and the killing blow, body and headshot sounds change what you hear, for all heroes.
 - The headshot sound also plays when you are the one hit in the head, because the game uses the same file.
