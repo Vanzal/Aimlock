@@ -1,0 +1,11 @@
+{
+  "productName": "Aimlock",
+  "identifier": "io.github.vanzal.aimlock",
+  "build": { "frontendDist": ["ui/index.html", "ui/style.css", "ui/scene.js", "ui/app.js", "../assets/icon.png"] },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": false, "icon": ["../assets/icon.ico"] }
+}

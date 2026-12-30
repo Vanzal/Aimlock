@@ -1,8 +1,13 @@
 [package]
 name = "aimlock"
-version = "1.0.0"
+version.workspace = true
 edition = "2021"
 license-file = "LICENSE"
+
+[workspace]
+members = ["window"]
+[workspace.package]
+version = "1.0.0"
 
 [lib]
 path = "src/lib.rs"

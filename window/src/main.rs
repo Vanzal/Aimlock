@@ -1,0 +1,240 @@
+//! The window. The page in `ui/` holds the settings and sends every change here; this side saves them and runs the engine.
+#![windows_subsystem = "windows"]
+use aimlock::{audio, crosshair::Crosshair, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, steam, tex::Rgb, vpk::{self, Vpk}};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}, time::Duration};
+use tauri::{window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+type Res<T> = Result<T, String>;
+
+#[derive(Clone, Serialize)]
+struct Note { text: String, tone: &'static str }
+/// Another mod's pack that changes some of our files. `wins` when it loads first, `heroes` when hero files are among them.
+#[derive(Clone, Serialize)]
+struct Clash { pack: u32, files: usize, wins: bool, heroes: usize }
+#[derive(Default)]
+struct State {
+    cfg: Config, stored: Config, saving: bool, applied: Option<Config>,
+    game: Option<PathBuf>, heroes: Vec<Hero>, installed: Option<PathBuf>, clashes: Vec<Clash>,
+    busy: Option<(f32, String)>, note: Option<Note>, count: u64,
+}
+/// What the page shows. Views can arrive out of order, so the page keeps the one with the highest `count`.
+#[derive(Clone, Serialize)]
+struct View { count: u64, game: Option<String>, heroes: Vec<(String, String)>, installed: Option<String>, clashes: Vec<Clash>, busy: Option<(f32, String)>, same: bool, empty: bool }
+
+fn state(app: &AppHandle) -> MutexGuard<'_, State> { app.state::<Mutex<State>>().inner().lock().unwrap() }
+fn file_name(p: &Path) -> String { p.file_name().unwrap_or_default().to_string_lossy().into_owned() }
+fn show(app: &AppHandle) {
+    let v = {
+        let mut s = state(app);
+        s.count += 1;
+        View {
+            count: s.count, game: s.game.as_ref().map(|g| g.join("addons").display().to_string()), heroes: s.heroes.iter().map(|h| (h.id.clone(), h.name.clone())).collect(),
+            installed: s.installed.as_deref().map(file_name), clashes: s.clashes.clone(), busy: s.busy.clone(),
+            same: s.installed.is_some() && s.applied.as_ref().is_some_and(|a| a.same_pack(&s.cfg)), empty: s.cfg.is_empty(),
+        }
+    };
+    let _ = app.emit("state", v);
+}
+fn say(app: &AppHandle, text: impl Into<String>, tone: &'static str) {
+    let n = Note { text: text.into(), tone };
+    state(app).note = Some(n.clone());
+    let _ = app.emit("note", n);
+}
+fn progress(app: &AppHandle, f: f32, s: &str) { state(app).busy = Some((f, s.into())); show(app); }
+
+fn config_in(app: &str) -> PathBuf { std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default().join(app).join("settings.json") }
+fn load() -> Config { std::fs::read_to_string(config_in("Aimlock")).or_else(|_| std::fs::read_to_string(config_in("Deadtint"))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+fn store(app: &AppHandle) {
+    let r = {
+        let mut s = state(app);
+        s.saving = false;
+        if s.cfg == s.stored { return; }
+        s.stored = s.cfg.clone();
+        let p = config_in("Aimlock");
+        let t = p.with_extension("tmp");
+        std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&t, serde_json::to_string_pretty(&s.cfg).unwrap())).and_then(|_| std::fs::rename(&t, &p))
+    };
+    if let Err(e) = r { say(app, format!("Couldn't save your settings: {e}"), "warn"); }
+}
+/// Saves shortly after a change, so dragging a slider doesn't write the file for every step.
+fn store_soon(app: &AppHandle) {
+    if std::mem::replace(&mut state(app).saving, true) { return; }
+    let app = app.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(600)); store(&app); });
+}
+
+fn open_game(app: &AppHandle, g: PathBuf) {
+    {
+        let mut s = state(app);
+        if s.game.as_ref() != Some(&g) { s.applied = None; }
+        s.cfg.game = g.to_string_lossy().into_owned();
+        s.game = Some(g.clone());
+        s.busy = Some((0., "Reading Deadlock's files".into()));
+    }
+    show(app);
+    store_soon(app);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let r = Game::open(&g).and_then(|x| x.heroes(&g));
+        {
+            let mut s = state(&app);
+            s.busy = None;
+            match &r { Ok(h) => s.heroes = h.clone(), Err(_) => { s.game = None; s.heroes.clear(); } }
+        }
+        if let Err(e) = r { say(&app, e, "warn"); }
+        check(&app);
+    });
+}
+/// Looks for our pack and others that change the same files. Slow, so never on the main thread.
+fn check(app: &AppHandle) {
+    let Some(g) = state(app).game.clone() else { state(app).installed = None; state(app).clashes.clear(); return show(app) };
+    let mine = steam::installed(&g);
+    let clashes = mine.as_ref().and_then(|p| Vpk::open(p).ok().map(|v| {
+        let (files, packs): (HashSet<String>, _) = (v.names().cloned().collect(), steam::packs(&g));
+        let at = |n| packs.iter().find(|q| q.0 == n).map(|q| &q.1);
+        let own = packs.iter().find(|q| &q.1 == p).map_or(0, |q| q.0);
+        steam::conflicts(&g, &files).into_iter().map(|(pack, n)| Clash { pack, files: n, wins: pack < own, heroes: at(pack).and_then(|q| Vpk::open(q).ok()).map_or(0, |q| q.names().filter(|f| f.starts_with("models/heroes") && files.contains(*f)).count()) }).collect()
+    })).unwrap_or_default();
+    { let mut s = state(app); s.installed = mine; s.clashes = clashes; }
+    show(app);
+}
+
+/// Builds the pack from the current settings, into Deadlock or into a file of the player's choice.
+fn make(app: AppHandle, save_as: Option<PathBuf>) {
+    let (g, c) = {
+        let mut s = state(&app);
+        let (Some(g), None) = (s.game.clone(), &s.busy) else { return };
+        s.busy = Some((0., "Starting".into()));
+        s.note = None;
+        (g, s.cfg.clone())
+    };
+    show(&app);
+    std::thread::spawn(move || {
+        let go = || -> Res<PathBuf> {
+            if let Some(p) = &save_as { steam::can_save(p)?; }
+            let files = Game::open(&g)?.build(&c, &g, &|f, s| progress(&app, f, s))?;
+            progress(&app, 0.97, "Writing the pack");
+            let p = match &save_as { Some(p) => p.clone(), None => { std::fs::create_dir_all(g.join("addons")).map_err(|e| format!("Can't create the addons folder: {e}"))?; steam::target(&g)? } };
+            vpk::write(&p, &files)?;
+            Ok(p)
+        };
+        let r = if save_as.is_some() { go().map(|p| format!("Saved {}.", file_name(&p))) } else {
+            steam::ensure_gameinfo(&g).and_then(|fixed| go().map(|p| format!("Applied as {}. {}Restart Deadlock if it's open.", file_name(&p), if fixed { "Addon loading is now switched on in gameinfo.gi. " } else { "" })))
+        };
+        {
+            let mut s = state(&app);
+            s.busy = None;
+            if r.is_ok() && save_as.is_none() { s.applied = Some(c); }
+        }
+        match r { Ok(t) => say(&app, t, "ok"), Err(e) => say(&app, e, "warn") }
+        check(&app);
+    });
+}
+
+#[derive(Serialize)]
+struct Start { cfg: Config, note: Option<Note>, version: &'static str, comps: Vec<(Comp, &'static str)>, maps: Vec<(MapTheme, &'static str, Option<Rgb>)>, details: Vec<(Detail, &'static str)> }
+#[tauri::command]
+fn start(app: AppHandle) -> Start {
+    show(&app);
+    let s = state(&app);
+    Start {
+        cfg: s.cfg.clone(), note: s.note.clone(), version: env!("CARGO_PKG_VERSION"), comps: Comp::ALL.map(|c| (c, c.name())).to_vec(),
+        maps: MapTheme::ALL.map(|m| (m, m.name(), if m == MapTheme::Custom { None } else { m.colour([0; 3]) })).to_vec(), details: Detail::ALL.map(|d| (d, d.name())).to_vec(),
+    }
+}
+#[tauri::command]
+fn set(app: AppHandle, cfg: Config) {
+    { let mut s = state(&app); let game = std::mem::take(&mut s.cfg.game); s.cfg = Config { game, ..cfg }; }
+    show(&app);
+    store_soon(&app);
+}
+
+#[derive(Deserialize)]
+enum Edit { Colour(Rgb), Lines(f32, f32), Dot(f32, f32), Outline(f32), Paste(String) }
+type Parts = Vec<([f32; 2], [f32; 2], f32, bool, Rgb, f32)>;
+#[derive(Serialize)]
+struct Aim { c: Crosshair, code: String, outline: f32, parts: Parts, starters: Vec<(&'static str, Crosshair, Parts, bool)> }
+/// Changes a crosshair the way the game would, and says how to draw it on a screen `height` pixels high.
+#[tauri::command]
+fn aim(mut c: Crosshair, height: f32, edit: Option<Edit>) -> Res<Aim> {
+    match edit {
+        None => {}
+        Some(Edit::Colour(v)) => c.set_colour(v),
+        Some(Edit::Lines(o, edge)) => c.set_lines(o, edge),
+        Some(Edit::Dot(o, edge)) => c.set_dot(o, edge),
+        Some(Edit::Outline(o)) => c.set_outline(o),
+        Some(Edit::Paste(t)) => c = Crosshair::decode(&t)?,
+    }
+    let parts = |c: &Crosshair| c.parts(height).into_iter().filter(|p| p.opacity > 0. && p.size[0].min(p.size[1]) > 0.).map(|p| (p.centre, p.size, p.border, p.round, p.colour, p.opacity)).collect();
+    Ok(Aim { code: c.encode(), outline: c.outline_opacity(), parts: parts(&c), starters: Crosshair::STARTERS.iter().map(|(n, make)| { let s = make(c.colour); (*n, s, parts(&s), s == c) }).collect(), c })
+}
+
+#[tauri::command]
+fn apply(app: AppHandle) { make(app, None); }
+#[tauri::command(async)]
+fn save_as(app: AppHandle, window: WebviewWindow) {
+    if let Some(p) = rfd::FileDialog::new().set_parent(&window).set_file_name("pak01_dir.vpk").add_filter("Valve pack", &["vpk"]).save_file() { make(app, Some(p)); }
+}
+#[tauri::command(async)]
+fn remove(app: AppHandle) {
+    let g = { let s = state(&app); if s.busy.is_some() { return; } s.game.clone() };
+    match g.as_deref().and_then(steam::installed) {
+        None => say(&app, "There's no Aimlock pack to remove.", "plain"),
+        Some(p) => match std::fs::remove_file(&p) {
+            Ok(()) => { state(&app).applied = None; say(&app, format!("Removed {}. Restart Deadlock if it's open.", file_name(&p)), "ok"); }
+            Err(e) => say(&app, format!("Couldn't remove the pack: {e}. Close Deadlock and try again."), "warn"),
+        },
+    }
+    check(&app);
+}
+#[tauri::command(async)]
+fn choose_game(app: AppHandle, window: WebviewWindow) {
+    let Some(p) = rfd::FileDialog::new().set_parent(&window).pick_folder() else { return };
+    match steam::game_from(&p) { Some(g) => open_game(&app, g), None => say(&app, "That folder isn't Deadlock. Pick the Deadlock folder inside steamapps\\common.", "warn") }
+}
+#[tauri::command(async)]
+fn find_game(app: AppHandle) { match steam::detect() { Some(g) => open_game(&app, g), None => say(&app, "Deadlock wasn't found in your Steam libraries.", "warn") } }
+#[tauri::command(async)]
+fn open_addons(app: AppHandle) { let g = state(&app).game.clone(); if let Some(g) = g { steam::launch(&g.join("addons").to_string_lossy()); } }
+#[tauri::command(async)]
+fn start_deadlock() { steam::launch("steam://rungameid/1422450"); }
+#[tauri::command(async)]
+fn choose_sound(window: WebviewWindow) -> Option<String> { rfd::FileDialog::new().set_parent(&window).add_filter("Sounds", &["ogg", "wav", "mp3"]).pick_file().map(|p| p.to_string_lossy().into_owned()) }
+#[tauri::command(async)]
+fn play(hit: audio::Hit) -> Res<()> { audio::play(audio::wav(&audio::render(&hit)?)); Ok(()) }
+
+#[tauri::command]
+fn minimise(window: WebviewWindow) { let _ = window.minimize(); }
+#[tauri::command]
+fn maximise(window: WebviewWindow) { let _ = if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() }; }
+#[tauri::command]
+fn close(window: WebviewWindow) { let _ = window.close(); }
+
+fn failed(why: String) -> ! {
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Aimlock couldn't start").set_description(why).show();
+    std::process::exit(1)
+}
+
+fn main() {
+    if tauri::webview_version().is_err() { failed("Aimlock's window needs Microsoft Edge WebView2, which is part of Windows 11 and most copies of Windows 10.\n\nInstall the WebView2 Runtime from Microsoft's website, then open Aimlock again.".into()); }
+    let cfg = load();
+    let r = tauri::Builder::default()
+        .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, start_deadlock, choose_sound, play, minimise, maximise, close])
+        .setup(|app| {
+            let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))
+                .enable_clipboard_access().general_autofill_enabled(false)
+                // Aimlock stays offline, so the browser inside it isn't allowed to look anything up either. The first switch is Tauri's own default.
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --host-resolver-rules=\"MAP * ~NOTFOUND\"");
+            if let Some(d) = std::env::var_os("LOCALAPPDATA") { w = w.data_directory(Path::new(&d).join("Aimlock")); }
+            if let Err(e) = w.build() { failed(e.to_string()); }
+            let app = app.handle().clone();
+            let saved = PathBuf::from(&state(&app).cfg.game);
+            match Some(saved).filter(|p| steam::is_game(p)).or_else(steam::detect) { Some(g) => open_game(&app, g), None => say(&app, "Deadlock wasn't found. Choose its folder to continue.", "warn") }
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match r { Ok(a) => a.run(|app, e| if let tauri::RunEvent::Exit = e { store(app); }), Err(e) => failed(e.to_string()) }
+}

@@ -26,6 +26,10 @@ See [README.txt](README.txt). Apply again after each Deadlock update.
 
 See [BUILD.md](BUILD.md).
 
+## Thanks
+
+The new window's style was inspired by [Deadlock Mod Manager](https://github.com/deadlock-mod-manager/deadlock-mod-manager). None of its code or artwork is used here.
+
 ## Contribute
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents should read [AGENTS.md](AGENTS.md).
@@ -38,4 +42,4 @@ Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so us
 
 [MIT + No Capture (MITNC-1.1)](LICENSE). You get MIT-style rights to use, change, share and sell it, as long as you keep the licence with it. The exception is AI labs that restrict public research or keep top models for selected partners, as defined in section 2. Because it excludes some parties, this is a source-available licence, not an open source one. "NC" doesn't mean non-commercial.
 
-The IBM Plex fonts in `assets/` are separate, under the [SIL Open Font License 1.1](assets/OFL.txt).
+The IBM Plex fonts in `assets/` are separate, under the [SIL Open Font License 1.1](assets/OFL.txt). `WebView2Loader.dll`, which comes with the new window, is Microsoft's, under [its own licence](assets/WebView2.txt).

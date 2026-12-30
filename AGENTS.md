@@ -4,7 +4,7 @@ Instructions for coding agents working on Aimlock. People should start with [CON
 
 ## What this is
 
-Aimlock is an offline Windows app (Rust, egui) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
+Aimlock is an offline Windows app (Rust, with an egui window and a Tauri one that will replace it) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
 
 It is a cosmetic mod tool. It never reads or writes game memory, injects code, automates input or shows hidden information. Don't add features that do.
 
@@ -35,15 +35,26 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/scene.rs` | The street sketch in the window. Drawn shapes only, no game art |
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
+| `window/src/main.rs` | The new window (Tauri): settings file, game folder, worker threads and the commands the page calls |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `scene.js` is the street sketch, `style.css` the look |
 | `tests/engine.rs` | All tests |
 
 Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
+
+The new window does the same in `make`, and tells the page through the `state` and `note` events. Until it replaces the old one:
+
+- Keep both windows working, with the same settings file and the same packs.
+- The page never decides what goes in a pack. It sends the whole `Config` to `set`, and asks `aim` for crosshair codes and shapes.
+- The page is plain HTML, CSS and JavaScript, with no libraries and nothing loaded from the internet. Put user text through `esc` before it goes into HTML.
+- Commands that wait for a dialog, read packs or play sound are `#[tauri::command(async)]`, so the window doesn't freeze.
+- The Tauri versions are pinned exactly, so an update can't pull in 3.0 early.
 
 ## Commands
 
 ```sh
 cargo test                                  # game-file checks are skipped without AIMLOCK_GAME
 cargo build --release --bin aimlock         # the app
+cargo build --release -p aimlock-window     # the new window, needs WebView2Loader.dll beside it
 cargo run --release --bin cli -- <citadel folder> <config.json> <out.vpk>   # build a pack, no window
 cargo run --release --bin inspect -- <pack.vpk>          # summarise a pack and parse every file in it
 cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the game's KV3 files and compare
@@ -93,7 +104,8 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - Run `cargo test`. Set `AIMLOCK_GAME` if you have the game. If you don't, say that the game-file checks were skipped.
 - Changed `kv3.rs` or `res.rs`: `check` must report `bad 0`.
 - Changed `pack.rs` or `tex.rs`: build a pack with `cli`, then run `inspect` on it.
-- Changed `main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
+- Changed `src/main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
+- Changed `window/`: open the new window and look at all eight pages at 940 × 640 and maximised.
 - A pack that parses can still look wrong. Only claim that something works in Deadlock if a person has seen it there.
 
 ## Style

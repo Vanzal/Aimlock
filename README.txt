@@ -23,7 +23,10 @@ GOOD TO KNOW
 - The headshot sound also plays when you are the one hit in the head, because the game uses the same file.
 - The crosshair isn't part of the pack. Apply and Remove pack don't change it.
 - Settings are saved in %APPDATA%\Aimlock.
+- aimlock-window.exe is Aimlock's new window. It does the same things with the same settings. Keep WebView2Loader.dll next to it. It keeps its working files in %LOCALAPPDATA%\Aimlock, which are safe to delete.
 - Windows may warn about an unknown publisher, because the app isn't signed.
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use them at your own risk.
 Fonts: IBM Plex, SIL Open Font License 1.1.
+WebView2Loader.dll: Copyright Microsoft Corporation, see WebView2.txt.
+The new window's style was inspired by Deadlock Mod Manager. None of its code or artwork is used here.
