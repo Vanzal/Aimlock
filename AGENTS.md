@@ -27,11 +27,13 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/vpk.rs` | Reads VPK v1/v2, writes single-file v2 |
 | `src/res.rs` | Compiled resource container (`*_c`): blocks, stream data, external references |
 | `src/kv3.rs` | Binary KeyValues3: reads v4 and v5, writes v4 with LZ4 |
-| `src/tex.rs` | Flat textures, recolours that keep alpha, flat cubemap skies |
+| `src/tex.rs` | Flat textures, recolours that keep alpha, flat cubemap skies, dropping the largest sizes |
 | `src/audio.rs` | Decodes, resamples, trims and compiles sounds; the Play button |
 | `src/pack.rs` | `Config`, and all decisions about which game files change |
 | `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
 | `src/main.rs` | The window. No file format logic here |
+| `src/scene.rs` | The street sketch in the window. Drawn shapes only, no game art |
+| `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
 | `tests/engine.rs` | All tests |
 
@@ -55,11 +57,15 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 **Heroes.** `scripts/heroes.vdata_c` lists the heroes and their models. Materials come from each model's folder and external references. Each colour texture is replaced with a flat one and the material's tints are reset. Cut-out and see-through materials (`F_ALPHA_TEST`, `F_TRANSLUCENT`, `F_ADDITIVE_BLEND`, `F_GLASS`) keep their alpha channel.
 
-**Map.** Materials come from the references inside `maps/dl_midtown.vpk`, plus models named in its entity data. Gameplay objects are skipped by the `keep` list in `Game::world`.
+**Map.** Materials come from the references inside `maps/dl_midtown.vpk` and the practice maps (`new_player_basics.vpk`, `hero_testing.vpk`), plus models named in their entity data. Gameplay objects are skipped by `landmark` in `pack.rs`. The winter snow is `materials/dev/citadel_snow.vmat_c`, which no map mentions.
 
 **Sky.** Every sky material's cubemap becomes one flat BC6H colour. The ambient lighting stored in the texture is kept on purpose, so heroes stay lit.
 
+**Texture detail.** `Game::shrink` runs last and skips every texture a colour or theme already replaced. It drops the largest stored sizes, so nothing is re-encoded and the big sizes are never read. Flat goes down to 4×4 for surfaces, but keeps 256 for masks, cut-outs, overlays and `landmark` materials. `tex::shrink` leaves a texture alone if its layout is unfamiliar. Hero textures change only with the heroes switch.
+
 **Guns.** Events in `soundevents/hero/` whose base chain ends at `Base.Weapon` (but not `Foley`) are changed. `volume` is in decibels. Zero percent also swaps the sounds for the game's own `sounds/common/null.vsnd`.
+
+**Crosshair.** Not part of the pack. The app makes a `DL.` code that the player pastes into Deadlock, so it never edits the game's settings files. `Config::same_pack` keeps crosshair edits from asking for a new Apply.
 
 **Hit sounds.** These replace `sounds/hit_indicators/damage_send_{crit,default,lethal}_*.vsnd_c` with 16-bit PCM. MP3 would add a delay at the start.
 
@@ -67,8 +73,10 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 - **Shared textures.** `materials/default/`, `materials/particle/` and similar are used across the whole game. `shared()` in `pack.rs` guards against replacing them. Extend it rather than working around it.
 - **Mip order.** Texture mips are stored smallest first, so the largest is at the end of the stream.
-- **KV3 types 26 and 27** are one-byte integers (signed and unsigned).
-- **Entity lumps** use a layout `kv3::read` doesn't fully decode. Use `kv3::string_table` for them.
+- **Pack size.** Light with heroes comes to about 1.8 GB. `vpk::write` refuses packs near 2 GB, because it isn't known whether the game can load them.
+- **KV3 types 26 and 27** are the constants 0 and 1. They have no stored value.
+- **Missing material settings aren't off.** Materials list only what differs from the shader's default, and tints, vertex colour and overlays default to on. Use `Mat::off`, not `edit`, to turn one off.
+- **Colour texture alpha** is the tint mask in `environment_*` shaders, metalness in solid `pbr` and visibility in cut-outs.
 - **KV3 counts matter.** The object and array counts in the header match Valve's own. `check` compares them.
 - **Colour space.** Texture bytes are sRGB. Material tints are treated as linear, see `tex::linear`.
 - **Pack order.** The app assumes the lower pack number wins a conflict. That hasn't been confirmed in game.
@@ -78,7 +86,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - Run `cargo test`. Set `AIMLOCK_GAME` if you have the game. If you don't, say that the game-file checks were skipped.
 - Changed `kv3.rs` or `res.rs`: `check` must report `bad 0`.
 - Changed `pack.rs` or `tex.rs`: build a pack with `cli`, then run `inspect` on it.
-- Changed `main.rs`: open the app and look at all four tabs at the minimum window size, 940 × 640.
+- Changed `main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
 - A pack that parses can still look wrong. Only claim that something works in Deadlock if a person has seen it there.
 
 ## Style

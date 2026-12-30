@@ -95,7 +95,7 @@ impl Rd<'_> {
             }
             11 => V::I32(l.l4.u32()? as i32), 12 => V::U32(l.l4.u32()?), 13 => V::Bool(true), 14 => V::Bool(false), 15 => V::I64(0), 16 => V::I64(1), 17 => V::F(0.), 18 => V::F(1.),
             19 => V::F(f32::from_bits(l.l4.u32()?) as f64), 20 => V::I32(l.l2.u16()? as i16 as i32), 21 => V::U32(l.l2.u16()? as u32),
-            22 | 26 => V::I32(l.l1.u8()? as i8 as i32), 23 | 27 => V::U32(l.l1.u8()? as u32),
+            22 => V::I32(l.l1.u8()? as i8 as i32), 23 => V::U32(l.l1.u8()? as u32), 26 => V::U32(0), 27 => V::U32(1),
             x => return Err(format!("Unknown KV3 type {x}. The game's file format may have changed.")),
         })
     }

@@ -8,7 +8,9 @@ A small offline Windows app that recolours Deadlock's heroes, map and sky, and s
 
 - **Heroes:** one colour for everyone, or one per hero, with saved colours
 - **Map and sky:** smooth single-colour themes, and a black or custom sky
+- **Texture detail:** four levels of smaller textures that use less graphics memory, with heroes on a separate switch
 - **Sound:** your own headshot, body shot and killing blow sounds (OGG, WAV, MP3) with volume, pitch and silence trim, plus gun volume
+- **Crosshair:** design one with a live preview, copy it as a Deadlock code, or paste someone else's code to edit it
 - **Pack:** apply, save or remove in one click. It uses a free addon slot, never changes other mods, and shows which ones change the same files
 
 ## Status

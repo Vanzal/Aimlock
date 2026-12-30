@@ -1,5 +1,5 @@
 //! Valve VPK archives: reader (v1/v2, multi-part) and single-file v2 writer.
-use std::{collections::{BTreeMap, HashMap}, fs::File, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
+use std::{collections::{BTreeMap, HashMap}, fs::File, io::{BufWriter, Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
 
 pub type Res<T> = Result<T, String>;
 const SIG: u32 = 0x55aa1234;
@@ -64,6 +64,7 @@ impl Vpk {
 
     pub fn names(&self) -> impl Iterator<Item = &String> { self.files.keys() }
     pub fn has(&self, n: &str) -> bool { self.files.contains_key(n) }
+    pub fn len(&self, n: &str) -> usize { self.files.get(n).map_or(0, |e| e.preload.len() + e.len as usize) }
     pub fn read(&self, n: &str) -> Res<Vec<u8>> { self.read_head(n, usize::MAX) }
 
     /// Reads at most `max` bytes, which keeps header-only scans of large models fast.
@@ -86,14 +87,18 @@ impl Vpk {
 }
 
 /// Writes a self-contained `_dir.vpk`, via a temporary file so a failure never leaves half a pack.
+/// Goes straight to disk, because a pack of textures can be larger than the memory left over.
 pub fn write(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Res<()> {
+    // Offsets are 32-bit, and whether the game reads them as signed is unknown, so stay below both limits.
+    let size: usize = files.values().map(Vec::len).sum();
+    if size >= (1 << 31) - (1 << 24) { return Err("This pack would be over 2 GB, which Deadlock may not load. Pick a lower texture detail.".into()); }
     let mut t: BTreeMap<&str, BTreeMap<&str, Vec<(&str, &Vec<u8>)>>> = BTreeMap::new();
     for (p, b) in files {
         let (dir, f) = p.rsplit_once('/').unwrap_or((" ", p));
         let (name, ext) = f.rsplit_once('.').unwrap_or((f, " "));
         t.entry(ext).or_default().entry(dir).or_default().push((name, b));
     }
-    let (mut tree, mut data) = (vec![], vec![]);
+    let (mut tree, mut data, mut at) = (vec![], vec![], 0u32);
     let z = |v: &mut Vec<u8>, s: &str| { v.extend(s.as_bytes()); v.push(0) };
     for (ext, dirs) in t {
         z(&mut tree, ext);
@@ -104,25 +109,25 @@ pub fn write(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Res<()> {
                 tree.extend(crc32fast::hash(b).to_le_bytes());
                 tree.extend(0u16.to_le_bytes());
                 tree.extend(EMBEDDED.to_le_bytes());
-                tree.extend((data.len() as u32).to_le_bytes());
+                tree.extend(at.to_le_bytes());
                 tree.extend((b.len() as u32).to_le_bytes());
                 tree.extend(0xffffu16.to_le_bytes());
-                data.extend(b);
+                at += b.len() as u32;
+                data.push(b);
             }
             tree.push(0);
         }
         tree.push(0);
     }
     tree.push(0);
-    let mut out = vec![];
-    for x in [SIG, 2, tree.len() as u32, data.len() as u32, 0, 48, 0] { out.extend(x.to_le_bytes()); }
-    out.extend(&tree);
-    out.extend(&data);
-    out.extend(md5::compute(&tree).0);
-    out.extend(md5::compute([]).0);
-    let whole = md5::compute(&out).0;
-    out.extend(whole);
+    let head: Vec<u8> = [SIG, 2, tree.len() as u32, at, 0, 48, 0].iter().flat_map(|x| x.to_le_bytes()).collect();
+    let sums = [md5::compute(&tree).0, md5::compute([]).0].concat();
     let tmp = path.with_extension("vpk.tmp");
-    let r = File::create(&tmp).and_then(|mut f| f.write_all(&out).and_then(|_| f.sync_all())).and_then(|_| std::fs::rename(&tmp, path));
+    let r = File::create(&tmp).and_then(|f| {
+        let (mut f, mut whole) = (BufWriter::new(f), md5::Context::new());
+        for b in [&head, &tree].into_iter().chain(data).chain([&sums]) { whole.consume(b); f.write_all(b)?; }
+        f.write_all(&whole.compute().0)?;
+        f.into_inner().map_err(|e| e.into_error())?.sync_all()
+    }).and_then(|_| std::fs::rename(&tmp, path));
     r.map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("Can't write {}: {e}. Close Deadlock and try again.", path.display()) })
 }

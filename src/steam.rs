@@ -62,6 +62,12 @@ pub fn target(citadel: &Path) -> Res<PathBuf> {
     Ok(citadel.join("addons").join(format!("pak{n:02}_dir.vpk")))
 }
 
+/// Save pack as may replace our own pack, but never Valve's files or another mod's.
+pub fn can_save(p: &Path) -> Res<()> {
+    if !p.exists() || is_ours(p) { return Ok(()); }
+    Err(format!("{} in that folder belongs to Deadlock or another mod. Pick a different name or folder.", p.file_name().unwrap_or_default().to_string_lossy()))
+}
+
 /// Other active packs that contain any of the given files, with the number of shared files.
 pub fn conflicts(citadel: &Path, files: &HashSet<String>) -> Vec<(u32, usize)> {
     packs(citadel).into_iter().filter_map(|(n, p)| { let v = Vpk::open(&p).ok()?; if ours(&v) { return None; } let c = v.names().filter(|x| files.contains(*x)).count(); (c > 0).then_some((n, c)) }).collect()

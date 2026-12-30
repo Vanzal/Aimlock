@@ -1,4 +1,4 @@
-//! Compiled textures: flat colours, alpha-preserving recolours and flat cubemap skies.
+//! Compiled textures: flat colours, alpha-preserving recolours, flat cubemap skies and dropping the largest sizes.
 use crate::{res::Resource, vpk::Res};
 
 pub type Rgb = [u8; 3];
@@ -17,6 +17,13 @@ fn header(orig: &[u8], reflect: [f32; 4], w: u16, h: u16, fmt: u8, mips: u8) -> 
 }
 
 fn data(r: &Resource) -> Res<&Vec<u8>> { let d = r.block(b"DATA")?; if d.len() < 40 { Err("Texture header is cut short".into()) } else { Ok(d) } }
+/// Width, height, format and number of stored sizes.
+fn layout(d: &[u8]) -> (usize, usize, u8, usize) { (u16::from_le_bytes([d[20], d[21]]) as usize, u16::from_le_bytes([d[22], d[23]]) as usize, d[26], d[27].clamp(1, 16) as usize) }
+/// Types of the extra records after the header. 1 is a tiny stand-in shown while loading, 3 the source's size, 4 means sizes are compressed one by one.
+fn extras(d: &[u8]) -> Option<Vec<u8>> {
+    let u = |o: usize| Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?) as usize);
+    (0..u(36)?).map(|i| d.get(32 + u(32)? + i * 12).copied()).collect()
+}
 
 /// Replaces a texture with one flat RGBA value.
 pub fn flat(orig: &[u8], c: [u8; 4]) -> Res<Vec<u8>> {
@@ -33,9 +40,8 @@ fn mip_size(fmt: u8, w: usize, h: usize) -> Option<usize> { let b = w.div_ceil(4
 /// Decodes the alpha channel of the largest mip that is at most `max` pixels wide.
 fn alpha(r: &Resource, max: usize) -> Option<(usize, usize, Vec<u8>)> {
     let d = data(r).ok()?;
-    let (w, h, fmt, mips) = (u16::from_le_bytes([d[20], d[21]]) as usize, u16::from_le_bytes([d[22], d[23]]) as usize, d[26], d[27] as usize);
-    let (eo, ec) = (u32::from_le_bytes(d[32..36].try_into().ok()?) as usize, u32::from_le_bytes(d[36..40].try_into().ok()?) as usize);
-    for i in 0..ec { if d.get(32 + eo + i * 12)? == &4 { return None; } } // individually compressed mips
+    let (w, h, fmt, mips) = layout(d);
+    if extras(d)?.contains(&4) { return None; }
     let dim = |m: usize| ((w >> m).max(1), (h >> m).max(1));
     let m = (0..mips).find(|m| dim(*m).0.max(dim(*m).1) <= max).unwrap_or(mips - 1);
     // Mips are stored smallest first, so walk back from the end.
@@ -48,6 +54,27 @@ fn alpha(r: &Resource, max: usize) -> Option<(usize, usize, Vec<u8>)> {
     let mut img = vec![0u32; w * h];
     match fmt { 20 => texture2ddecoder::decode_bc7(s, w, h, &mut img), 2 => texture2ddecoder::decode_bc3(s, w, h, &mut img), _ => return None }.ok()?;
     Some((w, h, img.iter().map(|p| (p >> 24) as u8).collect()))
+}
+
+/// The same picture without the sizes above `max`, or `None` if there's nothing to drop or the layout is unfamiliar.
+/// Small sizes come first in the file, so `read` (the first n bytes of a file `len` long) never has to fetch the big ones.
+pub fn shrink(len: usize, max: usize, read: impl Fn(usize) -> Res<Vec<u8>>) -> Res<Option<Vec<u8>>> {
+    let mut head = read(1 << 14)?;
+    let mut r = match Resource::parse(&head) { Ok(r) => r, Err(_) => { head = read(len)?; Resource::parse(&head)? } };
+    let body = head.len() - r.stream.len();
+    let mut d = data(&r)?.clone();
+    let (w, h, fmt, mips) = layout(&d);
+    let from = |a: usize| (a..mips).map(|m| mip_size(fmt, (w >> m).max(1), (h >> m).max(1))).sum::<Option<usize>>();
+    let m = (0..mips).find(|m| w.max(h) >> m <= max).unwrap_or(mips - 1);
+    // Cubemaps, arrays and volumes store several pictures per size. The length check catches anything else we'd cut in the wrong place.
+    let plain = d[2] & 0x70 == 0 && d[24..26] == [1, 0] && extras(&d).is_some_and(|e| e.iter().all(|t| [1, 3].contains(t))) && from(0) == len.checked_sub(body);
+    let Some(keep) = from(m).filter(|_| m > 0 && plain) else { return Ok(None) };
+    r.stream = read(body + keep)?.split_off(body);
+    d[20..22].copy_from_slice(&((w >> m).max(1) as u16).to_le_bytes());
+    d[22..24].copy_from_slice(&((h >> m).max(1) as u16).to_le_bytes());
+    d[27] = (mips - m) as u8;
+    r.set(b"DATA", d);
+    Ok(Some(r.build()))
 }
 
 fn bc3(w: usize, h: usize, a: &[u8], c: Rgb, out: &mut Vec<u8>) {
