@@ -36,7 +36,10 @@ impl Comp {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct Config {
-    pub recolour: bool, pub colour: Rgb, pub heroes: BTreeMap<String, Rgb>, pub presets: Vec<(String, Rgb)>,
+    pub recolour: bool, pub colour: Rgb, pub heroes: BTreeMap<String, Rgb>,
+    /// Heroes that keep the game's own look while the others are coloured, in comp mode too.
+    pub plain: BTreeSet<String>,
+    pub presets: Vec<(String, Rgb)>,
     pub map: MapTheme, pub map_custom: Rgb, pub sky: Sky, pub sky_custom: Rgb,
     pub comp: Comp, pub detail: Detail, pub detail_heroes: bool,
     pub gun: f32, pub head: Hit, pub body: Hit, pub kill: Hit, pub game: String,
@@ -44,17 +47,17 @@ pub struct Config {
     pub crosshair: Crosshair,
 }
 impl Default for Config {
-    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
+    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), plain: BTreeSet::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
 }
 impl Config {
-    /// Comp mode always colours heroes, and picks the map and sky itself. The player's own choices stay saved for when it's off.
+    /// Comp mode colours heroes either way, and picks the map and sky itself. The player's own choices stay saved for when it's off.
     pub fn paints_heroes(&self) -> bool { self.recolour || self.comp != Comp::Off }
     pub fn map_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.map.colour(self.map_custom) } else { None } }
     pub fn sky_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.sky.colour(self.sky_custom) } else { Some([0; 3]) } }
     /// Whether both build the same pack. Saved colours and the crosshair aren't in it.
     pub fn same_pack(&self, o: &Config) -> bool {
         let made = |c: &Config| (c.paints_heroes(), c.colour, c.comp, c.map_colour(), c.sky_colour(), c.detail, c.detail != Detail::Game && c.detail_heroes, c.gun);
-        made(self) == made(o) && self.heroes == o.heroes && [&self.head, &self.body, &self.kill] == [&o.head, &o.body, &o.kill]
+        made(self) == made(o) && self.heroes == o.heroes && self.plain == o.plain && [&self.head, &self.body, &self.kill] == [&o.head, &o.body, &o.kill]
     }
     pub fn is_empty(&self) -> bool { !self.paints_heroes() && self.map_colour().is_none() && self.sky_colour().is_none() && self.detail == Detail::Game && self.gun >= 0.995 && [&self.head, &self.body, &self.kill].iter().all(|h| h.path.is_empty()) }
 }
@@ -270,12 +273,15 @@ impl Game {
 
     fn recolour_heroes(&self, c: &Config, heroes: &[Hero], out: &mut Files, p: Progress) -> Res<()> {
         let names = self.model_files();
-        for (i, h) in heroes.iter().enumerate() {
+        // A few heroes borrow files from another hero's folder. The borrower mustn't colour a hero that keeps the game's look.
+        let kept: Vec<String> = heroes.iter().filter(|h| c.plain.contains(&h.id)).map(|h| format!("{}/", h.folder())).collect();
+        let kept = |n: &str| kept.iter().any(|f| n.starts_with(f.as_str()));
+        for (i, h) in heroes.iter().enumerate().filter(|(_, h)| !c.plain.contains(&h.id)) {
             p(i as f32 / heroes.len() as f32, &format!("Colouring {}", h.name));
             let rgb = *c.heroes.get(&h.id).unwrap_or(&c.colour);
             let lin = linear3(rgb);
             for n in self.hero_materials(h, &names) {
-                if out.contains_key(&n) { continue; } // shared with a hero already done
+                if out.contains_key(&n) || kept(&n) { continue; } // shared with a hero already done, or one left alone
                 let mut m = Mat::open(&self.vpk.read(&n)?).map_err(|e| format!("{n}: {e}"))?;
                 if c.comp != Comp::Off && m.flatten(false, |_, _| Ok(rgb))? { out.insert(n, m.build()?); continue; }
                 let shaped = m.shaped();
@@ -284,7 +290,7 @@ impl Game {
                     if !(colour_param(&param) || param == "g_tSheen") { continue; }
                     // The engine's shared grey default can't be replaced, so tint it instead.
                     if t.starts_with("materials/default/") { if colour_param(&param) { base = lin.map(|x| x / 0.495); } continue; }
-                    if shared(&t) || gameplay(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
+                    if shared(&t) || gameplay(&t) || kept(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
                     let o = self.vpk.read(&t)?;
                     let b = if shaped { tex::recolour_alpha(&o, rgb) } else { tex::flat(&o, [rgb[0], rgb[1], rgb[2], 255]) }.map_err(|e| format!("{t}: {e}"))?;
                     out.insert(t, b);

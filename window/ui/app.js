@@ -50,6 +50,9 @@ function place(k) {
 }
 const paints = () => cfg.recolour || cfg.comp !== 'Off';
 const heroColour = () => slot && cfg.heroes[slot] || cfg.colour;
+const isPlain = id => cfg.plain.includes(id);
+// Puts a hero back in step with the others.
+const follow = id => { delete cfg.heroes[id]; cfg.plain = cfg.plain.filter(p => p !== id); };
 const mapOf = id => id === 'Custom' ? cfg.map_custom : info.maps.find(m => m[0] === id)[2];
 const skyOf = id => ({ Game: null, PitchBlack: [0, 0, 0], Custom: cfg.sky_custom })[id];
 const colourOf = k => ({ hero: heroColour(), map: cfg.map_custom, sky: cfg.sky_custom, aim: cfg.crosshair.colour })[k];
@@ -57,7 +60,7 @@ function setColour(k, c) {
   if (k === 'aim') return editAim('colour', { Colour: c });
   if (k === 'map') cfg.map_custom = c;
   else if (k === 'sky') cfg.sky_custom = c;
-  else { cfg.recolour = true; if (slot) cfg.heroes[slot] = c; else cfg.colour = c; }
+  else { cfg.recolour = true; if (slot) { follow(slot); cfg.heroes[slot] = c; } else cfg.colour = c; }
   changed();
 }
 
@@ -102,6 +105,8 @@ const paste = text => editAim('paste', { Paste: text });
 // ---- Pieces ----
 const attr = o => esc(JSON.stringify(o));
 const card = (draw, name, act, v, on) => `<button data-do="${act}" data-v="${v}" aria-pressed="${on}"><canvas data-draw="${attr(draw)}"></canvas>${esc(name)}</button>`;
+// A hero that keeps the game's look.
+const NODROP = '<svg class="drop" viewBox="0 0 13 19" aria-hidden="true"><path d="M6.5 1C10 7 12 9 12 12.5a5.5 5.5 0 0 1-11 0C1 9 3 7 6.5 1zM1 18 12 3" fill="none" stroke="#a9b0d0" stroke-width="1.4"/></svg>';
 const drop = (c, own) => `<svg class="drop" viewBox="0 0 13 19" aria-hidden="true"><path d="M6.5 1C10 7 12 9 12 12.5a5.5 5.5 0 0 1-11 0C1 9 3 7 6.5 1z" fill="${own ? hex(c) : 'none'}" stroke="${own && Math.max(...c) < 70 ? '#a9b0d0' : hex(c)}" stroke-width="1.4"/></svg>`;
 const swatches = (k, list) => `<div class="sw ${list.length > 8 ? '' : 'few'}">${list.map(c => `<button data-do="swatch" data-k="${k}" data-v="${hex(c)}" data-bg="${hex(c)}" aria-label="${hex(c)}" title="${hex(c)}" aria-pressed="${same(c, colourOf(k))}"></button>`).join('')}</div>`;
 const hexBox = k => `<input type="text" class="hex" id="hex-${k}" data-in="hex" data-k="${k}" value="${hex(colourOf(k))}" maxlength="9" spellcheck="false" aria-label="Colour code">`;
@@ -114,10 +119,10 @@ const customBox = k => `${picker(k)}${swatches(k, SWATCHES)}${hexBox(k)}`;
 const slider = (n, id, v, lo, hi, suffix = '') => `<label class="sl"><span>${n}</span><input type="range" data-in="${id}" min="${lo}" max="${hi}" value="${v}"><output>${v}${suffix}</output></label>`;
 const pct = (n, id, v, hi = 100) => slider(n, id, Math.round(v * 100), 0, hi, '%');
 const toggle = (n, act, on, more = '') => `<button class="tog" role="switch" data-do="${act}" aria-checked="${on}" ${more}><i></i>${n}</button>`;
-const chips = () => st.heroes.map(([id, name]) => `<button class="chip" data-do="hero" data-v="${esc(id)}" aria-pressed="${slot === id && page === 'Heroes'}">${drop(cfg.heroes[id] || cfg.colour, id in cfg.heroes)}${esc(name)}</button>`).join('');
+const chips = () => st.heroes.map(([id, name]) => `<button class="chip" data-do="hero" data-v="${esc(id)}" aria-pressed="${slot === id && page === 'Heroes'}" ${isPlain(id) ? `title="Keeps the game's look" aria-label="${esc(name)}, keeps the game's look"` : ''}>${isPlain(id) ? NODROP : drop(cfg.heroes[id] || cfg.colour, id in cfg.heroes)}${esc(name)}</button>`).join('');
 const stage = (words = 'Sketch of your colours, not a game screenshot') => `<div class="stage"><canvas class="live"></canvas><p>${words}</p></div>`;
 const fileOf = h => h.path.split(/[\\/]/).pop();
-const heroWords = () => { const n = Object.keys(cfg.heroes).length; return !paints() ? 'Game default' : n ? `${hex(cfg.colour)}, ${n} with their own` : `${hex(cfg.colour)} for everyone`; };
+const heroWords = () => { const n = Object.keys(cfg.heroes).length, p = cfg.plain.length; return !paints() ? 'Game default' : n || p ? [hex(cfg.colour), n && `${n} with their own`, p && `${p} left as the game made ${p > 1 ? 'them' : 'it'}`].filter(Boolean).join(', ') : `${hex(cfg.colour)} for everyone`; };
 const mapWords = () => cfg.comp !== 'Off' ? 'Picked by comp mode' : cfg.map === 'Custom' ? hex(cfg.map_custom) : info.maps.find(m => m[0] === cfg.map)[1];
 
 // ---- Pages ----
@@ -138,12 +143,12 @@ ${st.heroes.length ? `<div class="row"><h3>Colour by hero</h3><button class="btn
   },
   Heroes() {
     const name = slot ? (st.heroes.find(h => h[0] === slot) || [0, slot])[1] : 'All heroes', off = paints() ? '' : 'inert';
-    return `<div class="row"><h1>Heroes</h1><span class="sp"></span>${toggle('Recolour heroes', 'recolour', paints(), cfg.comp === 'Off' ? '' : 'disabled title="Comp mode always colours heroes."')}</div>
+    return `<div class="row"><h1>Heroes</h1><span class="sp"></span>${toggle('Recolour heroes', 'recolour', paints(), cfg.comp === 'Off' ? '' : 'disabled title="Comp mode colours heroes, except ones you reset."')}</div>
 <div class="split"><div class="${off && 'off'}" ${off}><div class="box"><div class="row"><h3>${esc(name)}</h3>${hexBox('hero')}<button class="btn" data-do="random">Random</button></div>
 ${picker('hero')}${swatches('hero', SWATCHES)}
 <b>Your saved colours</b><div class="saved">${cfg.presets.length ? cfg.presets.map(([n, c], i) => `<span><button data-do="preset" data-v="${i}">${drop(c, true)}${esc(n)}</button><button data-do="unsave" data-v="${i}" aria-label="Delete ${esc(n)}" title="Delete">${icon('shut')}</button></span>`).join('') : '<p>None yet. Name the current colour below to keep it.</p>'}</div>
 <div class="row"><input type="text" id="preset" data-in="preset" value="${esc(preset)}" placeholder="Colour name" aria-label="Colour name" maxlength="40"><button class="btn" data-do="save" ${preset.trim() ? '' : 'disabled'}>Save colour</button></div></div>
-<h3>Give a hero its own colour</h3><div class="btns"><button class="btn" data-do="hero" data-v="" ${slot ? '' : 'disabled'}>Pick for all heroes</button><button class="btn" data-do="reset" ${slot in cfg.heroes ? '' : 'disabled'}>Reset ${slot ? esc(name) : 'hero'}</button><button class="btn" data-do="resetall" ${Object.keys(cfg.heroes).length ? '' : 'disabled'}>Reset all</button></div>
+<div class="pin"><h3>Change one hero</h3><p class="sub">${!slot ? 'Pick a hero to give it its own colour, or to reset it to the game\'s look.' : isPlain(slot) ? `${esc(name)} keeps the game's look. Pick a colour to change that.` : slot in cfg.heroes ? `${esc(name)} has its own colour.` : `${esc(name)} has the same colour as everyone.`}</p><div class="btns"><button class="btn" data-do="hero" data-v="" ${slot ? '' : 'disabled'}>Pick for all heroes</button><button class="btn" data-do="reset" title="Back to the game's look" ${slot && !isPlain(slot) ? '' : 'disabled'}>Reset ${slot ? esc(name) : 'hero'}</button><button class="btn" data-do="follow" ${slot && (isPlain(slot) || slot in cfg.heroes) ? '' : 'disabled'}>Same as everyone</button><button class="btn" data-do="followall" ${cfg.plain.length || Object.keys(cfg.heroes).length ? '' : 'disabled'}>One colour for all</button></div></div>
 <div class="chips below">${chips() || '<p class="quiet">Heroes appear here once Deadlock is found.</p>'}</div></div>${stage()}</div>`;
   },
   'Comp mode'() {
@@ -221,7 +226,7 @@ const looks = () => cfg.comp === 'Off' ? { map: mapOf(cfg.map), sky: skyOf(cfg.s
 let look = null, last = 0, running = false;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 function tick(now) {
-  const to = makeLook({ ...looks(), hero: !paints() ? PLAIN : page === 'Heroes' ? heroColour() : cfg.colour });
+  const to = makeLook({ ...looks(), hero: !paints() ? PLAIN : page !== 'Heroes' ? cfg.colour : slot && isPlain(slot) ? PLAIN : heroColour() });
   look ||= structuredClone(to);
   running = easeLook(look, to, still.matches ? 1 : 1 - Math.exp(-14 * Math.min((now - last) / 1000, 0.05)));
   last = now;
@@ -287,7 +292,7 @@ const act = {
   recolour: () => { cfg.recolour = !cfg.recolour; changed(); },
   preset: v => setColour('hero', cfg.presets[v][1]), unsave: v => { cfg.presets.splice(v, 1); changed(); },
   save: () => { const n = preset.trim(); if (!n) return; cfg.presets = [...cfg.presets.filter(p => p[0] !== n), [n, heroColour()]]; $('#preset').value = preset = ''; changed(); },
-  reset: () => { delete cfg.heroes[slot]; changed(); }, resetall: () => { cfg.heroes = {}; slot = null; changed(); },
+  reset: () => { follow(slot); cfg.plain.push(slot); changed(); }, follow: () => { follow(slot); changed(); }, followall: () => { cfg.heroes = {}; cfg.plain = []; slot = null; changed(); },
   comp: v => { cfg.comp = v; changed(); }, map: v => { cfg.map = v; changed(); }, sky: v => { cfg.sky = v; changed(); }, detail: v => { cfg.detail = v; changed(); }, detailheroes: () => { cfg.detail_heroes = !cfg.detail_heroes; changed(); },
   starter: v => editAim('starter', c => Object.assign(c, aim.starters[v][1])), spread: () => editAim('spread', c => { c.pip_gap_static = !c.pip_gap_static; }), themed: () => editAim('themed', c => { c.themed = !c.themed; }),
   copy: async () => { await navigator.clipboard.writeText(aim.code); say('Crosshair code copied. Now paste it in Deadlock.', 'ok'); }, paste: async () => paste(await navigator.clipboard.readText()),

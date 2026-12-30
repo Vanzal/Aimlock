@@ -67,7 +67,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 ## How the changes work
 
-**Heroes.** `scripts/heroes.vdata_c` lists the heroes and their models. Materials come from each model's folder and external references. Each colour texture is replaced with a flat one and the material's tints are reset. Cut-out and see-through materials (`F_ALPHA_TEST`, `F_TRANSLUCENT`, `F_ADDITIVE_BLEND`, `F_GLASS`) keep their alpha channel.
+**Heroes.** `scripts/heroes.vdata_c` lists the heroes and their models. Materials come from each model's folder and external references. Each colour texture is replaced with a flat one and the material's tints are reset. Cut-out and see-through materials (`F_ALPHA_TEST`, `F_TRANSLUCENT`, `F_ADDITIVE_BLEND`, `F_GLASS`) keep their alpha channel. Heroes in `Config::plain` are skipped, in comp mode too, and so are their files when another hero borrows them.
 
 **Map.** Materials come from the references inside `maps/dl_midtown.vpk` and the practice maps (`new_player_basics.vpk`, `hero_testing.vpk`), plus models named in their entity data. Gameplay objects are skipped by `landmark` in `pack.rs`. The winter snow is `materials/dev/citadel_snow.vmat_c`, which no map mentions.
 

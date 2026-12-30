@@ -94,6 +94,8 @@ h3 { font: 700 21px/1.2 var(--head); margin: 0; }
 
 .split { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 28vw, 340px); gap: 18px; align-items: start; }
 .stage { position: sticky; top: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+/* Stays in reach while the long list of heroes scrolls. */
+.pin { position: sticky; top: -18px; z-index: 1; padding: 18px 0 12px; background: var(--bg); }
 .stage canvas { display: block; width: 100%; height: min(430px, 56vh); }
 .stage p { margin: 0; padding: 8px 12px; font-size: 13px; color: var(--muted); }
 

@@ -176,7 +176,9 @@ impl App {
     }
 
     fn colour(&self) -> Rgb { match &self.slot { Slot::All => self.cfg.colour, Slot::One(h) => *self.cfg.heroes.get(h).unwrap_or(&self.cfg.colour) } }
-    fn set_colour(&mut self, c: Rgb) { self.hex = hex(c); self.cfg.recolour = true; match &self.slot { Slot::All => self.cfg.colour = c, Slot::One(h) => { self.cfg.heroes.insert(h.clone(), c); } } }
+    fn set_colour(&mut self, c: Rgb) { self.hex = hex(c); self.cfg.recolour = true; match &self.slot { Slot::All => self.cfg.colour = c, Slot::One(h) => { self.cfg.plain.remove(h); self.cfg.heroes.insert(h.clone(), c); } } }
+    /// Whether the picked hero keeps the game's look.
+    fn plain(&self) -> bool { matches!(&self.slot, Slot::One(h) if self.cfg.plain.contains(h)) }
     fn select(&mut self, s: Slot) { self.slot = s; self.hex = hex(self.colour()); }
 
     fn heroes_tab(&mut self, ui: &mut Ui) {
@@ -193,7 +195,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let mut on = self.cfg.paints_heroes();
                 let free = self.cfg.comp == Comp::Off;
-                let r = ui.add_enabled_ui(free, |ui| toggle(ui, &mut on, "Recolour")).inner.on_disabled_hover_text("Comp mode always colours heroes.");
+                let r = ui.add_enabled_ui(free, |ui| toggle(ui, &mut on, "Recolour")).inner.on_disabled_hover_text("Comp mode colours heroes, except ones you reset.");
                 if free && r.changed() { self.cfg.recolour = on; }
             });
         });
@@ -231,11 +233,14 @@ impl App {
             });
             ui.add_space(10.);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Give a hero its own colour").family(bold()));
-                let clear = !self.cfg.heroes.is_empty();
+                ui.label(RichText::new("Change one hero").family(bold()));
+                let clear = !self.cfg.heroes.is_empty() || !self.cfg.plain.is_empty();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add_enabled(clear, Button::new("Reset all").small()).clicked() { self.cfg.heroes.clear(); self.select(Slot::All); }
-                    if let Slot::One(h) = self.slot.clone() { if ui.add_enabled(self.cfg.heroes.contains_key(&h), Button::new(format!("Reset {who}")).small()).clicked() { self.cfg.heroes.remove(&h); self.hex = hex(self.colour()); } }
+                    if ui.add_enabled(clear, Button::new("One colour for all").small()).clicked() { self.cfg.heroes.clear(); self.cfg.plain.clear(); self.select(Slot::All); }
+                    if let Slot::One(h) = self.slot.clone() {
+                        if ui.add_enabled(self.plain() || self.cfg.heroes.contains_key(&h), Button::new("Same as everyone").small()).clicked() { self.cfg.heroes.remove(&h); self.cfg.plain.remove(&h); self.hex = hex(self.colour()); }
+                        if ui.add_enabled(!self.plain(), Button::new(format!("Reset {who}")).small()).on_hover_text("Back to the game's look").clicked() { self.cfg.heroes.remove(&h); self.cfg.plain.insert(h); self.hex = hex(self.colour()); }
+                    }
                 });
             });
             let w = ui.available_width();
@@ -247,7 +252,8 @@ impl App {
                 for (i, h) in self.heroes.iter().enumerate() {
                     if (i + 1) % cols == 0 { ui.end_row(); }
                     let own = self.cfg.heroes.get(&h.id);
-                    if hero_chip(ui, cw, &h.name, *own.unwrap_or(&self.cfg.colour), own.is_some(), self.slot == Slot::One(h.id.clone())) { pick = Some(Slot::One(h.id.clone())); }
+                    let (name, rest) = if self.cfg.plain.contains(&h.id) { (format!("{} (off)", h.name), PLAIN) } else { (h.name.clone(), self.cfg.colour) };
+                    if hero_chip(ui, cw, &name, *own.unwrap_or(&rest), own.is_some(), self.slot == Slot::One(h.id.clone())) { pick = Some(Slot::One(h.id.clone())); }
                 }
             }));
             if let Some(s) = pick { self.select(s); }
@@ -407,7 +413,7 @@ impl App {
         let own = c.heroes.len();
         let rows = [
             ("Comp mode", c.comp.name().into()),
-            ("Heroes", if !c.paints_heroes() { "Game default".into() } else if own == 0 { format!("{} for everyone", hex(c.colour)) } else { format!("{}, {own} with their own colour", hex(c.colour)) }),
+            ("Heroes", if !c.paints_heroes() { "Game default".into() } else if own + c.plain.len() == 0 { format!("{} for everyone", hex(c.colour)) } else { format!("{}, {own} with their own colour, {} reset", hex(c.colour), c.plain.len()) }),
             ("Map", if c.comp != Comp::Off { "Picked by comp mode".into() } else if c.map == MapTheme::Custom { hex(c.map_custom) } else { c.map.name().into() }),
             ("Sky", match c.sky { _ if c.comp != Comp::Off => "Picked by comp mode".into(), Sky::Game => "Game default".into(), Sky::PitchBlack => "Pitch black".into(), Sky::Custom => hex(c.sky_custom) }),
             ("Texture detail", format!("{}{}", c.detail.name(), if c.detail != Detail::Game && c.detail_heroes { ", heroes too" } else { "" })),
@@ -443,7 +449,7 @@ impl App {
     fn stage(&mut self, ui: &mut Ui) {
         let r = ui.max_rect();
         let k = 1. - (-14. * ui.input(|i| i.stable_dt).min(0.05)).exp();
-        let hero = if self.cfg.paints_heroes() { self.colour() } else { PLAIN };
+        let hero = if self.cfg.paints_heroes() && !(self.tab == Tab::Heroes && self.plain()) { self.colour() } else { PLAIN };
         if self.look.ease(self.cfg.map_colour(), self.cfg.sky_colour(), self.cfg.comp, hero, k) { ui.ctx().request_repaint(); }
         let p = ui.painter_at(r);
         let chest = scene::stage(&p, r, &self.look, 156.);

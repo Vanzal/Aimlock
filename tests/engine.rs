@@ -629,6 +629,42 @@ fn comp_mode_is_part_of_the_pack() {
 }
 
 #[test]
+fn reset_heroes_keep_the_games_look() {
+    let old: Config = serde_json::from_str(r#"{"recolour":true}"#).unwrap();
+    let reset = |ids: &[&str], comp| Config { plain: ids.iter().map(|i| i.to_string()).collect(), comp, ..old.clone() };
+    assert!(old.plain.is_empty() && !old.same_pack(&reset(&["hero_haze"], Comp::Off)));
+    if game().is_none() { return; }
+    let citadel = std::path::PathBuf::from(std::env::var("AIMLOCK_GAME").unwrap()).parent().unwrap().to_path_buf();
+    let g = Game::open(&citadel).unwrap();
+    let heroes = g.heroes(&citadel).unwrap();
+    let named = |n: &str| heroes.iter().find(|h| h.name == n).unwrap();
+    let build = |c: &Config| g.build(c, &citadel, &|_, _| {}).unwrap();
+    // Sinclair borrows from Mirage and Paige from Mina, so both have to respect the reset.
+    let picks = ["Haze", "Mirage", "Mina"].map(named);
+    for comp in [Comp::Off, Comp::Heroes] {
+        let (all, some) = (build(&reset(&[], comp)), build(&reset(&picks.map(|h| h.id.as_str()), comp)));
+        for h in picks {
+            let dir = format!("{}/", h.folder());
+            assert!(all.keys().any(|n| n.starts_with(&dir)) && !some.keys().any(|n| n.starts_with(&dir)), "{}", h.name);
+        }
+        // Everyone else gets the same files as before, with every texture their materials had.
+        let dirs = picks.map(|h| format!("{}/", h.folder()));
+        let kept = |n: &str| dirs.iter().any(|d| n.starts_with(d.as_str()));
+        assert!(some.iter().all(|(n, b)| all.get(n) == Some(b)));
+        for h in heroes.iter().filter(|h| !picks.iter().any(|p| p.id == h.id)) {
+            let dir = format!("{}/", h.folder());
+            for n in all.keys().filter(|n| n.starts_with(&dir) && n.ends_with(".vmat_c")) {
+                let m = material(some.get(n).unwrap_or_else(|| panic!("{n} lost its colour")));
+                for (_, t) in textures(&m) { assert!(some.contains_key(&t) || !all.contains_key(&t) || kept(&t), "{n} lost {t}"); }
+            }
+        }
+        // A hero whose files are borrowed keeps its colour when only the borrower is reset.
+        let borrower = build(&reset(&[&named("Sinclair").id], comp));
+        assert!(borrower.contains_key("models/heroes_staging/mirage_v2/materials/miragev2_body.vmat_c"));
+    }
+}
+
+#[test]
 fn flat_colours_show_as_picked() {
     let Some(v) = game() else { return };
     // Runs the game's own tone curve forwards, so this also notices if an update changes the curve.

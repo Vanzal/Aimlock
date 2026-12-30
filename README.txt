@@ -16,6 +16,7 @@ GOOD TO KNOW
 - If addons aren't switched on in gameinfo.gi, Aimlock adds the line and keeps a copy as gameinfo.gi.aimlock-backup.
 - The pack is built from your installed game files. After a Deadlock update, open Aimlock and apply again.
 - Map themes also paint the practice maps and the winter snow.
+- To colour everyone except a few heroes, pick a colour for all heroes, then click a hero and Reset. That hero keeps the game's look, in comp mode too. "Same as everyone" undoes it.
 - Comp mode (on the Map & sky tab) makes heroes solid in your colours, on a plain pale map with a black sky and no snow. "Heroes only" keeps the map's light and shadow. "Full" removes them too. Your own map and sky choices come back when you turn it off.
 - Comp mode can't give each team its own colour, because the game uses the same files for both. Glass, effects, shops and objectives keep their normal look.
 - Texture detail (on the Map & sky tab) uses smaller copies of the game's textures. It helps most when your graphics card is short of memory, and may change little otherwise. Light makes a large pack, up to about 1.8 GB with heroes.
