@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, path::Path};
 pub enum MapTheme { Game, SmoothWhite, BrightWhite, DarkSlate, MutedSand, CyberMono, Custom }
 impl MapTheme {
     pub const ALL: [MapTheme; 7] = [MapTheme::Game, MapTheme::SmoothWhite, MapTheme::BrightWhite, MapTheme::DarkSlate, MapTheme::MutedSand, MapTheme::CyberMono, MapTheme::Custom];
-    pub fn name(self) -> &'static str { match self { MapTheme::Game => "Game default", MapTheme::SmoothWhite => "Smooth White", MapTheme::BrightWhite => "Bright White", MapTheme::DarkSlate => "Dark Slate", MapTheme::MutedSand => "Muted Sand", MapTheme::CyberMono => "Cyber Mono", MapTheme::Custom => "Custom" } }
+    pub fn name(self) -> &'static str { match self { MapTheme::Game => "Game default", MapTheme::SmoothWhite => "Smooth white", MapTheme::BrightWhite => "Bright white", MapTheme::DarkSlate => "Dark slate", MapTheme::MutedSand => "Muted sand", MapTheme::CyberMono => "Cyber mono", MapTheme::Custom => "Custom" } }
     pub fn colour(self, custom: Rgb) -> Option<Rgb> { Some(match self { MapTheme::Game => return None, MapTheme::SmoothWhite => [205, 205, 205], MapTheme::BrightWhite => [245, 245, 245], MapTheme::DarkSlate => [64, 72, 84], MapTheme::MutedSand => [184, 166, 134], MapTheme::CyberMono => [30, 32, 40], MapTheme::Custom => custom }) }
 }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]

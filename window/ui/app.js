@@ -190,7 +190,7 @@ ${has ? `<div class="more">${pct('Volume', `volume-${k}`, h.volume, 200)}${slide
       ['Texture detail', info.details.find(d => d[0] === cfg.detail)[1] + (cfg.detail !== 'Game' && cfg.detail_heroes ? ', heroes too' : '')], ['Guns', g === 0 ? 'Silent' : g === 100 ? 'Unchanged' : `${g}%`], ...HITS.map(([k, n]) => [n, file(cfg[k])]), ['Installed as', st.installed || 'Not installed']];
     return `<h1>Pack and game folder</h1><p class="sub">Aimlock puts everything into one pack in Deadlock’s addons folder.</p>
 <div class="box"><h3>Your setup</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')}</dl><div class="btns"><button class="btn" data-do="saveas" ${free && !st.empty ? '' : 'disabled'}>Save pack as…</button><button class="btn" data-do="remove" ${free && st.installed ? '' : 'disabled'}>Remove pack</button></div></div>
-<div class="box"><h3>Other mods</h3>${!st.installed ? '<p>Checked after you apply.</p>' : !st.clashes.length ? '<p>No other pack changes the same files.</p>' : st.clashes.map(c => `<p class="${c.wins ? 'warn' : ''}">pak${pad(c.pack)}_dir.vpk also changes ${files(c.files)}. ${c.wins ? `Its version wins, because its number is lower. Turn that mod off to see Aimlock’s.${c.heroes ? ` ${files(c.heroes)} belong${c.heroes === 1 ? 's' : ''} to heroes.` : ''}` : 'Aimlock’s version wins, because its number is lower.'}</p>`).join('') + (st.clashes.some(c => c.wins && c.heroes) ? '<p>If heroes show the wrong colours, turn off hero skins and any option that removes cloth, like the one in CompLock.</p>' : '')}</div>
+<div class="box"><h3>Other mods</h3>${!st.installed ? '<p>Checked after you apply.</p>' : !st.clashes.length ? '<p>No other pack changes the same files.</p>' : st.clashes.map(c => `<p class="${c.wins ? 'warn' : ''}">${esc(packName(c.pack))} also changes ${files(c.files)}${c.heroes ? ` (${c.heroes} for heroes)` : ''}. ${c.wins ? 'It loads first, so its version shows.' : 'Aimlock loads first, so your look shows.'}</p>`).join('') + (st.clashes.some(c => c.wins) ? '<p>To see your look instead, move it above the other mod in Mods library, or turn that mod off.</p>' : '') + (st.clashes.some(c => c.wins && c.heroes) ? '<p>If heroes show the wrong colours, turn off hero skins and any option that removes cloth, like the one in CompLock.</p>' : '') + '<div class="btns"><button class="btn" data-do="go" data-v="Mods library">Open Mods library</button></div>'}</div>
 <div class="box"><h3>Deadlock folder</h3><p class="path">${esc(st.game || 'Not found')}</p><div class="btns"><button class="btn" data-do="choosegame" ${st.busy ? 'disabled' : ''}>Choose folder…</button><button class="btn" data-do="findgame" ${st.busy ? 'disabled' : ''}>Find automatically</button><button class="btn" data-do="addons" ${st.game ? '' : 'disabled'}>Open addons</button></div></div>
 <div class="box"><h3>About</h3><p>Aimlock ${info.version}. Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.</p><p>This window’s style was inspired by Deadlock Mod Manager. None of its code or artwork is used here.</p></div>`;
   },
@@ -260,7 +260,7 @@ function shell() {
   $('#play').disabled = !st.game;
   const wins = st.clashes.filter(c => c.wins), m = $('#msg');
   const shut = `<button class="shut" data-do="shut" aria-label="Close message">${icon('shut')}</button>`;
-  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${new Intl.ListFormat('en-GB').format(wins.map(c => `pak${pad(c.pack)} (${files(c.files)})`))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
+  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${esc(listed(wins.map(c => `${packName(c.pack)} (${files(c.files)})`)))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
   const html = st.busy ? `<p>${esc(st.busy[1])}</p><progress max="1" value="${st.busy[0]}" aria-label="Progress"></progress>`
     : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && page !== 'Pack and game folder' ? '<button class="btn" data-do="go" data-v="Pack and game folder">Choose folder</button>' : ''}${shut}` : lost;
   const was = m.hidden;
@@ -346,17 +346,18 @@ addEventListener('resize', () => { if (cfg) paint(); });
     if (v.count <= st.count) return;
     const part = s => JSON.stringify([s.game, s.heroes, s.installed, s.clashes, !!s.busy, s.empty, s.hidden]), fresh = part(v) !== part(st);
     if (v.busy && !st.busy) note = null;
-    const moved = v.game !== st.game || v.installed !== st.installed;
+    const moved = v.game !== st.game || v.installed !== st.installed || v.heroes.length !== st.heroes.length;
     st = v;
     if (!cfg) return;
     if (fresh) render(); else shell();
-    if (moved) enter[page]?.();
+    if (moved) { mods(); if (page !== 'Mods library') enter[page]?.(); }
   });
-  await listen('tauri://drag-drop', ({ payload }) => { if (st.game && payload.paths.length) { go('Mods library'); mods({ Add: payload.paths }); } });
+  await listen('tauri://drag-drop', ({ payload }) => { if (!payload.paths.length) return; if (!st.game) return say('Choose the Deadlock folder first.', 'warn'); go('Mods library'); mods({ Add: payload.paths }); });
   await listen('note', ({ payload }) => { note = payload; if (cfg) shell(); });
   info = await invoke('start');
   ({ cfg, note } = info);
   if (!st.game && note) page = 'Pack and game folder';
   render();
+  mods();
   editAim();
 })();
