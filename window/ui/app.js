@@ -4,6 +4,11 @@ const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = q => document.querySelector(q);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+// The window's own colours. They live in style.css and only this PC remembers the choice.
+const THEMES = ['Midnight', 'Ember', 'Jade', 'Rose', 'Graphite'];
+const dye = t => { document.documentElement.dataset.theme = THEMES.includes(t) ? t : THEMES[0]; };
+dye(localStorage.theme);
+
 // Hero colour in the sketch when heroes aren't recoloured.
 const PLAIN = [142, 112, 92];
 const SWATCHES = [[0, 255, 0], [255, 0, 0], [0, 140, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 128, 0], [255, 255, 255], [128, 255, 0], [255, 0, 110], [120, 60, 255], [0, 255, 150], [255, 200, 120], [160, 160, 170], [90, 20, 30], [15, 15, 18]];
@@ -106,8 +111,8 @@ const paste = text => editAim('paste', { Paste: text });
 const attr = o => esc(JSON.stringify(o));
 const card = (draw, name, act, v, on) => `<button data-do="${act}" data-v="${v}" aria-pressed="${on}"><canvas data-draw="${attr(draw)}"></canvas>${esc(name)}</button>`;
 // A hero that keeps the game's look.
-const NODROP = '<svg class="drop" viewBox="0 0 13 19" aria-hidden="true"><path d="M6.5 1C10 7 12 9 12 12.5a5.5 5.5 0 0 1-11 0C1 9 3 7 6.5 1zM1 18 12 3" fill="none" stroke="#a9b0d0" stroke-width="1.4"/></svg>';
-const drop = (c, own) => `<svg class="drop" viewBox="0 0 13 19" aria-hidden="true"><path d="M6.5 1C10 7 12 9 12 12.5a5.5 5.5 0 0 1-11 0C1 9 3 7 6.5 1z" fill="${own ? hex(c) : 'none'}" stroke="${own && Math.max(...c) < 70 ? '#a9b0d0' : hex(c)}" stroke-width="1.4"/></svg>`;
+const NODROP = '<svg class="drop" viewBox="0 0 13 19" aria-hidden="true"><path d="M6.5 1C10 7 12 9 12 12.5a5.5 5.5 0 0 1-11 0C1 9 3 7 6.5 1zM1 18 12 3" fill="none" stroke="var(--muted)" stroke-width="1.4"/></svg>';
+const drop = (c, own) => `<svg class="drop" viewBox="0 0 13 19" aria-hidden="true"><path d="M6.5 1C10 7 12 9 12 12.5a5.5 5.5 0 0 1-11 0C1 9 3 7 6.5 1z" fill="${own ? hex(c) : 'none'}" stroke="${own && Math.max(...c) < 70 ? 'var(--muted)' : hex(c)}" stroke-width="1.4"/></svg>`;
 const swatches = (k, list) => `<div class="sw ${list.length > 8 ? '' : 'few'}">${list.map(c => `<button data-do="swatch" data-k="${k}" data-v="${hex(c)}" data-bg="${hex(c)}" aria-label="${hex(c)}" title="${hex(c)}" aria-pressed="${same(c, colourOf(k))}"></button>`).join('')}</div>`;
 const hexBox = k => `<input type="text" class="hex" id="hex-${k}" data-in="hex" data-k="${k}" value="${hex(colourOf(k))}" maxlength="9" spellcheck="false" aria-label="Colour code">`;
 function picker(k) {
@@ -137,7 +142,7 @@ const view = {
 <button class="card" data-do="go" data-v="Heroes"><canvas class="pic" data-draw="${attr({ ...looks(), hero: paints() ? cfg.colour : PLAIN })}"></canvas><div><b>Heroes</b><span>${heroWords()}</span></div></button>
 <button class="card" data-do="go" data-v="Map and sky"><canvas class="pic" data-draw="${attr({ ...looks(), hero: null })}"></canvas><div><b>Map</b><span>${mapWords()}</span></div></button>
 <button class="card" data-do="go" data-v="Crosshair"><canvas class="pic" data-draw="${attr({ aim: aim?.parts || [], most: 3 })}"></canvas><div><b>Crosshair</b><span>Copy its code into Deadlock</span></div></button>
-<button class="card" data-do="go" data-v="Sounds"><svg class="pic" viewBox="0 0 160 92" aria-hidden="true"><path d="${Array.from({ length: 27 }, (_, i) => { const h = 4 + 30 * Math.exp(-i / 8) * Math.abs(Math.sin(i * 1.7 + 1)); return `M${15 + i * 5} ${46 - h}v${2 * h}`; }).join('')}" stroke="${mine ? '#a9a4ff' : '#4d5580'}" stroke-width="2.5" stroke-linecap="round"/></svg><div><b>Hit sounds</b><span>${mine ? `${mine} of your own` : 'Game default'}</span></div></button>
+<button class="card" data-do="go" data-v="Sounds"><svg class="pic" viewBox="0 0 160 92" aria-hidden="true"><path d="${Array.from({ length: 27 }, (_, i) => { const h = 4 + 30 * Math.exp(-i / 8) * Math.abs(Math.sin(i * 1.7 + 1)); return `M${15 + i * 5} ${46 - h}v${2 * h}`; }).join('')}" stroke="${mine ? 'var(--lav)' : 'color-mix(in srgb, var(--line), var(--muted) 20%)'}" stroke-width="2.5" stroke-linecap="round"/></svg><div><b>Hit sounds</b><span>${mine ? `${mine} of your own` : 'Game default'}</span></div></button>
 </div>
 ${st.heroes.length ? `<div class="row"><h3>Colour by hero</h3><button class="btn" data-do="hero" data-v="">All heroes</button></div><div class="chips">${chips()}</div>` : ''}`;
   },
@@ -197,6 +202,7 @@ ${has ? `<div class="more">${pct('Volume', `volume-${k}`, h.volume, 200)}${slide
 <div class="box"><h3>Your setup</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('')}</dl><div class="btns"><button class="btn" data-do="saveas" ${free && !st.empty ? '' : 'disabled'}>Save pack as…</button><button class="btn" data-do="remove" ${free && st.installed ? '' : 'disabled'}>Remove pack</button></div></div>
 <div class="box"><h3>Other mods</h3>${!st.installed ? '<p>Checked after you apply.</p>' : !st.clashes.length ? '<p>No other pack changes the same files.</p>' : st.clashes.map(c => `<p class="${c.wins ? 'warn' : ''}">${esc(packName(c.pack))} also changes ${files(c.files)}${c.heroes ? ` (${c.heroes} for heroes)` : ''}. ${c.wins ? 'It loads first, so its version shows.' : 'Aimlock loads first, so your look shows.'}</p>`).join('') + (st.clashes.some(c => c.wins) ? '<p>To see your look instead, move it above the other mod in Mods library, or turn that mod off.</p>' : '') + (st.clashes.some(c => c.wins && c.heroes) ? '<p>If heroes show the wrong colours, turn off hero skins and any option that removes cloth, like the one in CompLock.</p>' : '') + '<div class="btns"><button class="btn" data-do="go" data-v="Mods library">Open Mods library</button></div>'}</div>
 <div class="box"><h3>Deadlock folder</h3><p class="path">${esc(st.game || 'Not found')}</p><div class="btns"><button class="btn" data-do="choosegame" ${st.busy ? 'disabled' : ''}>Choose folder…</button><button class="btn" data-do="findgame" ${st.busy ? 'disabled' : ''}>Find automatically</button><button class="btn" data-do="addons" ${st.game ? '' : 'disabled'}>Open addons</button></div></div>
+<div class="box"><h3>Window colours</h3><p>Only changes how Aimlock itself looks.</p><div class="chips below">${THEMES.map(t => `<button class="chip" data-do="theme" data-v="${t}" data-theme="${t}" aria-pressed="${document.documentElement.dataset.theme === t}"><i></i>${t}</button>`).join('')}</div></div>
 <div class="box"><h3>About</h3><p>Aimlock ${info.version}. Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.</p><p>This window’s style was inspired by Deadlock Mod Manager. None of its code or artwork is used here.</p></div>`;
   },
 };
@@ -299,6 +305,7 @@ const act = {
   choose: async v => { const p = await invoke('choose_sound'); if (p) { cfg[v].path = p; changed(); } }, listen: async v => { if (note) { note = null; shell(); } await invoke('play', { hit: cfg[v] }); },
   clear: v => { cfg[v].path = ''; changed(); }, trim: v => { cfg[v].trim = !cfg[v].trim; changed(); },
   saveas: async () => { await send(); await invoke('save_as'); }, remove: () => invoke('remove'), choosegame: () => invoke('choose_game'), findgame: () => invoke('find_game'), addons: () => invoke('open_addons'),
+  theme: t => { dye(localStorage.theme = t); render(); },
 };
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-do]');

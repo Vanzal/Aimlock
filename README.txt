@@ -24,7 +24,8 @@ GOOD TO KNOW
 - The headshot sound also plays when you are the one hit in the head, because the game uses the same file.
 - The crosshair isn't part of the pack. Apply and Remove pack don't change it.
 - Settings are saved in %APPDATA%\Aimlock.
-- aimlock-window.exe is Aimlock's new window. It does the same things with the same settings. Keep WebView2Loader.dll next to it. It keeps its working files in %LOCALAPPDATA%\Aimlock, which are safe to delete.
+- aimlock-window.exe is Aimlock's new window. It does the same things with the same settings. Keep WebView2Loader.dll next to it. It keeps its working files in %LOCALAPPDATA%\Aimlock, which are safe to delete, but the window forgets its colours.
+- The new window comes in five colours. Pick one under Window colours on the Pack and game folder page.
 - The new window also has a Mods library page. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them up and down. Where two mods change the same thing, the higher one wins. Close Deadlock first.
 - Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Files that GameBanana's virus scan hasn't cleared are refused. "Check for updates" is on the Mods library page.
 - Mods that are off are kept in the "aimlock" folder next to Deadlock's addons folder. Aimlock moves and renames mods but never changes what's inside them. Delete removes a mod for good.

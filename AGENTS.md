@@ -47,6 +47,7 @@ The new window does the same in `make`, and tells the page through the `state` a
 - Keep both windows working, with the same settings file and the same packs.
 - The page never decides what goes in a pack. It sends the whole `Config` to `set`, and asks `aim` for crosshair codes and shapes.
 - The page is plain HTML, CSS and JavaScript, with no libraries and no code loaded from the internet. Put user text, and everything from GameBanana, through `esc` before it goes into HTML.
+- Use the colour variables in `style.css`, not fixed colours, or the page won't follow the window's colour themes.
 - Commands that wait for a dialog, read packs or play sound are `#[tauri::command(async)]`, so the window doesn't freeze.
 - The Tauri versions are pinned exactly, so an update can't pull in 3.0 early.
 
