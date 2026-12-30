@@ -12,6 +12,9 @@ impl MapTheme {
 }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 pub enum Sky { Game, PitchBlack, Custom }
+impl Sky {
+    pub fn colour(self, custom: Rgb) -> Option<Rgb> { match self { Sky::Game => None, Sky::PitchBlack => Some([0; 3]), Sky::Custom => Some(custom) } }
+}
 /// How much of each texture's detail is kept.
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 pub enum Detail { Game, Light, Medium, Potato, Flat }
@@ -22,27 +25,38 @@ impl Detail {
     fn side(self) -> Option<usize> { Some(match self { Detail::Game => return None, Detail::Light => 1024, Detail::Medium => 512, Detail::Potato | Detail::Flat => 256 }) }
 }
 
+/// Colours for playing rather than sightseeing: no shading on heroes, or on the map as well.
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
+pub enum Comp { Off, Heroes, Full }
+impl Comp {
+    pub const ALL: [Comp; 3] = [Comp::Off, Comp::Heroes, Comp::Full];
+    pub fn name(self) -> &'static str { match self { Comp::Off => "Off", Comp::Heroes => "Heroes only", Comp::Full => "Full" } }
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct Config {
     pub recolour: bool, pub colour: Rgb, pub heroes: BTreeMap<String, Rgb>, pub presets: Vec<(String, Rgb)>,
     pub map: MapTheme, pub map_custom: Rgb, pub sky: Sky, pub sky_custom: Rgb,
-    pub detail: Detail, pub detail_heroes: bool,
+    pub comp: Comp, pub detail: Detail, pub detail_heroes: bool,
     pub gun: f32, pub head: Hit, pub body: Hit, pub kill: Hit, pub game: String,
     /// Only kept here with the other settings. It reaches Deadlock as a code, not in the pack.
     pub crosshair: Crosshair,
 }
 impl Default for Config {
-    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
+    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
 }
 impl Config {
-    pub fn sky_colour(&self) -> Option<Rgb> { match self.sky { Sky::Game => None, Sky::PitchBlack => Some([0; 3]), Sky::Custom => Some(self.sky_custom) } }
+    /// Comp mode always colours heroes, and picks the map and sky itself. The player's own choices stay saved for when it's off.
+    pub fn paints_heroes(&self) -> bool { self.recolour || self.comp != Comp::Off }
+    pub fn map_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.map.colour(self.map_custom) } else { None } }
+    pub fn sky_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.sky.colour(self.sky_custom) } else { Some([0; 3]) } }
     /// Whether both build the same pack. Saved colours and the crosshair aren't in it.
     pub fn same_pack(&self, o: &Config) -> bool {
-        let made = |c: &Config| (c.recolour, c.colour, c.map, c.map_custom, c.sky, c.sky_custom, c.detail, c.detail != Detail::Game && c.detail_heroes, c.gun);
+        let made = |c: &Config| (c.paints_heroes(), c.colour, c.comp, c.map_colour(), c.sky_colour(), c.detail, c.detail != Detail::Game && c.detail_heroes, c.gun);
         made(self) == made(o) && self.heroes == o.heroes && [&self.head, &self.body, &self.kill] == [&o.head, &o.body, &o.kill]
     }
-    pub fn is_empty(&self) -> bool { !self.recolour && self.map == MapTheme::Game && self.sky == Sky::Game && self.detail == Detail::Game && self.gun >= 0.995 && [&self.head, &self.body, &self.kill].iter().all(|h| h.path.is_empty()) }
+    pub fn is_empty(&self) -> bool { !self.paints_heroes() && self.map_colour().is_none() && self.sky_colour().is_none() && self.detail == Detail::Game && self.gun >= 0.995 && [&self.head, &self.body, &self.kill].iter().all(|h| h.path.is_empty()) }
 }
 
 #[derive(Clone)]
@@ -56,12 +70,22 @@ fn colour_param(n: &str) -> bool { n.starts_with("g_tColor") }
 fn numbered(n: &str, base: &str) -> bool { n.strip_prefix(base).is_some_and(|r| r.chars().all(|c| c.is_ascii_digit())) }
 fn vec4(c: [f32; 3], w: f64) -> V { V::A(vec![V::F(c[0] as f64), V::F(c[1] as f64), V::F(c[2] as f64), V::F(w)]) }
 
+/// Tiny textures of our own that flat surfaces use instead of the game's pictures.
+const WHITE: &str = "materials/aimlock/white.vtex";
+const BLACK: &str = "materials/aimlock/black.vtex";
+/// A level surface that is as rough as can be, so it has no highlights.
+const ROUGH: &str = "materials/aimlock/rough.vtex";
+const PAINTS: [(&str, [u8; 4]); 3] = [(WHITE, [255; 4]), (BLACK, [0, 0, 0, 255]), (ROUGH, [128, 128, 255, 255])];
+/// How strongly flat surfaces glow. The game can't store more.
+const GLOW: f32 = 10.;
+
 /// A decoded material with typed access to its parameter lists.
-struct Mat { r: Resource, d: V }
+struct Mat { r: Resource, d: V, repainted: bool }
 impl Mat {
-    fn open(b: &[u8]) -> Res<Mat> { let r = Resource::parse(b)?; let d = r.kv(b"DATA")?; Ok(Mat { r, d }) }
+    fn open(b: &[u8]) -> Res<Mat> { let r = Resource::parse(b)?; let d = r.kv(b"DATA")?; Ok(Mat { r, d, repainted: false }) }
     fn shader(&self) -> &str { self.d.get("m_shaderName").and_then(V::str).unwrap_or("") }
-    fn flag(&self, n: &str) -> bool { self.d.get("m_intParams").map_or(&[][..], V::arr).iter().any(|p| p.get("m_name").and_then(V::str) == Some(n) && p.get("m_nValue").and_then(V::num) != Some(0.)) }
+    fn value(&self, list: &str, field: &str, n: &str) -> Option<&V> { self.d.get(list)?.arr().iter().find(|p| p.get("m_name").and_then(V::str) == Some(n))?.get(field) }
+    fn flag(&self, n: &str) -> bool { self.value("m_intParams", "m_nValue", n).is_some_and(|v| v.num() != Some(0.)) }
     fn textures(&self) -> Vec<(String, String)> {
         self.d.get("m_textureParams").map_or(&[][..], V::arr).iter().filter_map(|p| Some((p.get("m_name")?.str()?.to_string(), p.get("m_pValue")?.str()?.trim_start_matches("resource:").to_ascii_lowercase() + "_c"))).collect()
     }
@@ -72,19 +96,112 @@ impl Mat {
         }
     }
     fn vectors(&mut self, f: impl Fn(&str, f64) -> Option<V>) { self.edit("m_vectorParams", "m_value", |n, v| f(n, v.arr().get(3).and_then(V::num).unwrap_or(0.))) }
-    /// Turns a setting off even if the material doesn't list it: the shader's own default is often on.
-    fn off(&mut self, name: &str) {
-        let (list, field, zero) = if name.starts_with("g_b") { ("m_intParams", "m_nValue", V::I64(0)) } else { ("m_floatParams", "m_flValue", V::F(0.)) };
+    /// Sets a value, adding it if the material doesn't list it.
+    fn put(&mut self, name: &str, v: V) {
+        let (list, field) = match &v { V::F(_) => ("m_floatParams", "m_flValue"), V::A(_) => ("m_vectorParams", "m_value"), V::S(..) => ("m_textureParams", "m_pValue"), _ => ("m_intParams", "m_nValue") };
         let Some(l) = self.d.get_mut(list).and_then(V::arr_mut) else { return };
         let key = |p: &V| p.get("m_name").and_then(V::str).unwrap_or("").to_ascii_lowercase();
         // The game keeps these lists sorted by name.
         let (k, i) = (name.to_ascii_lowercase(), l.partition_point(|p| key(p) < name.to_ascii_lowercase()));
-        if l.get(i).is_some_and(|p| key(p) == k) { l[i].set(field, zero); } else { l.insert(i, V::O(vec![("m_name".into(), V::S(name.into(), 0)), (field.into(), zero)])); }
+        if l.get(i).is_some_and(|p| key(p) == k) { l[i].set(field, v); } else { l.insert(i, V::O(vec![("m_name".into(), V::S(name.into(), 0)), (field.into(), v)])); }
+    }
+    /// Turns a setting off even if the material doesn't list it: the shader's own default is often on.
+    fn off(&mut self, name: &str) { self.put(name, if name.starts_with("g_b") { V::I64(0) } else { V::F(0.) }) }
+    /// Uses one of our own textures.
+    fn paint(&mut self, param: &str, with: &str) {
+        let mark = self.d.get("m_textureParams").and_then(|l| l.arr().iter().find_map(|p| if let Some(V::S(_, m)) = p.get("m_pValue") { Some(*m) } else { None })).unwrap_or(0);
+        self.put(param, V::S(with.into(), mark));
+        self.repainted = true;
     }
     /// Cut-out and see-through materials need their alpha channel kept.
     fn shaped(&self) -> bool { ["F_ALPHA_TEST", "F_TRANSLUCENT", "F_ADDITIVE_BLEND", "F_GLASS"].iter().any(|f| self.flag(f)) }
-    fn build(mut self) -> Res<Vec<u8>> { let d = std::mem::replace(&mut self.d, V::Null); self.r.set_kv(b"DATA", &d)?; Ok(self.r.build()) }
+    /// Takes out everything that would tint a new colour, including what each placed object and painted corner adds.
+    fn untint(&mut self) {
+        self.vectors(|k, w| if ["g_vColorTint", "g_vBorderTint", "g_vAlbedoContrastSaturationBrightness"].iter().any(|b| numbered(k, b)) { Some(vec4([1.; 3], w)) } else if numbered(k, "g_vEmissiveTint") || numbered(k, "g_vLayerSelfIllumTint") { Some(vec4([0.; 3], w)) } else { None });
+        let (all, each): (&[&str], &[&str]) = match self.shader() {
+            "environment_blend.vfx" => (&[], &["g_bModelTint", "g_fVertexColorStrength", "g_flWorldOverlayStrength", "g_flOverlayStrength", "g_flOverlayNormalStrength"]),
+            "environment_layer.vfx" | "environment_parallax_layered.vfx" => (&[], &["g_fVertexColorStrength", "g_flWorldOverlayStrength"]),
+            "environment_simple.vfx" => (&["g_flWorldOverlayStrength"], &[]),
+            "pbr.vfx" => (&["g_fVertexColorStrength1"], &[]),
+            "citadel_snow.vfx" => (&["g_flGlintIntensity", "g_flOverlayColorStrength", "g_flOverlayNormalStrength"], &[]),
+            _ => (&[], &[]),
+        };
+        for k in all { self.off(k); }
+        for (param, _) in self.textures() { if let Some(i) = param.strip_prefix("g_tColor").filter(|i| ["", "1", "2", "3"].contains(i)) { for k in each { self.off(&format!("{k}{}", if i.is_empty() { "1" } else { i })); } } }
+    }
+    /// Replaces a solid surface's pictures with plain colours, `colour` of each picture and the tint on it. See-through ones and unknown shaders are left as they are, and it returns false.
+    /// Without `shading` the colour is a faint tint that glows as strongly as the game allows. Light only meets the faint tint, so it hardly shows.
+    fn flatten(&mut self, shading: bool, colour: impl Fn(&str, Tint) -> Res<Rgb>) -> Res<bool> {
+        let t: BTreeMap<String, String> = self.textures().into_iter().collect();
+        let tint = |m: &Mat, i: &str| m.value("m_vectorParams", "m_value", &format!("g_vColorTint{i}")).and_then(|v| match v.arr() { [r, g, b, ..] => Some([r.num()? as f32, g.num()? as f32, b.num()? as f32]), _ => None }).unwrap_or([1.; 3]);
+        match self.shader() {
+            "pbr.vfx" if !shading => {
+                let ghost = ["F_TRANSLUCENT", "F_ADDITIVE_BLEND", "F_ADVANCED_TRANSLUCENCY", "F_GLASS", "F_CLOAK", "F_UNLIT"].iter().any(|f| self.flag(f));
+                // A glow the game drives itself belongs to an ability or a blinking light.
+                let driven = ["m_dynamicParams", "m_dynamicTextureParams"].iter().any(|l| self.d.get(l).map_or(&[][..], V::arr).iter().any(|p| p.get("m_name").and_then(V::str).is_some_and(|n| n.contains("SelfIllum"))));
+                let Some(pic) = t.get("g_tColor").filter(|_| !ghost && !driven) else { return Ok(false) };
+                let faint = tex::light(colour(pic, (tint(self, "1"), false))?).map(|x| x / GLOW);
+                // Metal has no soft shading, only reflections of its own colour, and that is the faint tint. Cut-outs keep their picture for its outline and store metal separately.
+                self.paint(if self.flag("F_ALPHA_TEST") { "g_tMetalness" } else { "g_tColor" }, WHITE);
+                self.paint("g_tSelfIllumMask", WHITE);
+                self.paint("g_tNormalRoughness", ROUGH);
+                // Bright edges, ink outlines and cloth sheen.
+                for k in ["g_tTintMaskRimLightMask", "g_tNprOutlineMask", "g_tSheen"] { if t.contains_key(k) { self.paint(k, BLACK); } }
+                self.put("F_SELF_ILLUM", V::I64(1));
+                self.put("g_flSelfIllumScale1", V::F(GLOW as f64));
+                self.put("g_vSelfIllumTint1", vec4(faint, 0.));
+                self.put("g_vSelfIllumFresnelMaskTint1", vec4([1.; 3], 0.));
+                self.off("g_flSelfIllumAlbedoFactor1");
+                // Sunlight from behind would still draw a white edge. Only the heroes' lighting can switch that off, and only on a rough surface.
+                if self.flag("F_USE_NPR_LIGHTING") { self.put("F_NO_SPECULAR_AT_FULL_ROUGHNESS", V::I64(1)); }
+                if self.flag("F_DETAIL") { self.off("g_flDetailBlendFactor1"); }
+                if self.flag("F_OVERRIDE_BLOOM_AMOUNT") { self.off("g_flOverrideBloomAmount1"); }
+            }
+            "environment_layer.vfx" | "environment_blend.vfx" => {
+                let mut own = vec![];
+                for i in ["1", "2", "3"] {
+                    let Some(pic) = t.get(&format!("g_tColor{i}")) else { continue };
+                    let masked = self.value("m_intParams", "m_nValue", &format!("g_bMaskColorTint{i}")).and_then(V::num) != Some(0.);
+                    let c = colour(pic, (tint(self, i), masked))?;
+                    own.push((i, if shading { tex::linear3(c) } else { tex::light(c).map(|x| x / GLOW) }));
+                }
+                self.untint();
+                for (i, c) in own {
+                    // One texture holds glow and metal.
+                    for (k, with) in [("g_tColor", WHITE), ("g_tPacked", if shading { BLACK } else { WHITE }), ("g_tNormalRoughness", ROUGH)] { self.paint(&format!("{k}{i}"), with); }
+                    for k in ["g_vLayerMetalnessContrastBrightness", "g_vLayerRoughnessContrastBrightness"] { self.put(&format!("{k}{i}"), vec4([1., 0., 0.], 0.)); }
+                    self.put(&format!("g_vColorTint{i}"), vec4(c, 0.));
+                    self.off(&format!("g_bMaskColorTint{i}"));
+                    self.put(&format!("g_nTextureColorTintMode{i}"), V::I64(0));
+                    self.put(&format!("g_fLayerSelfIllumScale{i}"), V::F(if shading { 0. } else { GLOW as f64 }));
+                    self.put(&format!("g_vLayerSelfIllumTint{i}"), vec4([1.; 3], 0.));
+                    self.off(&format!("g_flOverrideBloomAmount{i}"));
+                }
+            }
+            "environment_parallax_layered.vfx" if !shading => {
+                let Some(pic) = t.get("g_tColor2") else { return Ok(false) };
+                let faint = tex::light(colour(pic, ([1.; 3], false))?).map(|x| x / GLOW);
+                self.untint();
+                // Shop windows are a frame with two pictures behind it. Only the first picture is left, because the frame can't glow.
+                for (k, with) in [("g_tMask", BLACK), ("g_tMask2", WHITE), ("g_tColor2", WHITE), ("g_tNormalRoughness", ROUGH), ("g_tNormalRoughness2", ROUGH)] { self.paint(k, with); }
+                self.put("g_vEmissiveTint2", vec4(faint, 0.));
+                // The shader multiplies the strength by the tint's brightness.
+                self.put("g_flEmissiveLevel2", V::F((GLOW / (faint[0] * 0.2125 + faint[1] * 0.7154 + faint[2] * 0.0721)) as f64));
+                self.off("g_flEmissiveLevel3");
+                self.off("g_flOverrideBloomAmount1");
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+    fn build(mut self) -> Res<Vec<u8>> {
+        if self.repainted { let l = self.d.get("m_textureParams").map_or(&[][..], V::arr).iter().filter_map(|p| Some(p.get("m_pValue")?.str()?.trim_start_matches("resource:").to_string())).collect(); self.r.set_refs(&l); }
+        let d = std::mem::replace(&mut self.d, V::Null); self.r.set_kv(b"DATA", &d)?; Ok(self.r.build())
+    }
 }
+
+/// A material's own tint, and whether the picture's alpha limits where it applies.
+type Tint = ([f32; 3], bool);
 
 pub struct Game { vpk: Vpk }
 type Files = BTreeMap<String, Vec<u8>>;
@@ -140,6 +257,7 @@ impl Game {
             for n in self.hero_materials(h, &names) {
                 if out.contains_key(&n) { continue; } // shared with a hero already done
                 let mut m = Mat::open(&self.vpk.read(&n)?).map_err(|e| format!("{n}: {e}"))?;
+                if c.comp != Comp::Off && m.flatten(false, |_, _| Ok(rgb))? { out.insert(n, m.build()?); continue; }
                 let shaped = m.shaped();
                 let mut base = [1f32; 3];
                 for (param, t) in m.textures() {
@@ -188,8 +306,16 @@ impl Game {
         Ok((mats.into_iter().map(|m| m + "_c").filter(|m| self.vpk.has(m)).collect(), skies))
     }
 
+    /// The plain colour comp mode gives a picture on the map: its own average, washed out.
+    fn pale(&self, t: &str, (tint, masked): Tint) -> Res<Rgb> {
+        if !self.vpk.has(t) { return Ok([150; 3]); }
+        let c = self.vpk.read_head(t, 1 << 14).and_then(|b| tex::average(&b)).or_else(|_| tex::average(&self.vpk.read(t)?)).map_err(|e| format!("{t}: {e}"))?;
+        let part = if masked { c[3] } else { 1. };
+        Ok(tex::pale(std::array::from_fn(|i| c[i] * (1. + (tint[i] - 1.) * part))))
+    }
+
     fn world(&self, c: &Config, mats: &BTreeSet<String>, skies: &BTreeSet<String>, out: &mut Files, p: Progress) -> Res<()> {
-        let (map, sky) = (c.map.colour(c.map_custom), c.sky_colour());
+        let (map, sky) = (c.map_colour(), c.sky_colour());
         if let Some(s) = sky {
             p(0.3, "Painting the sky");
             let mut texs = BTreeSet::new();
@@ -217,12 +343,20 @@ impl Game {
             if i % 20 == 0 { p(0.4 + 0.6 * i as f32 / total, "Smoothing the map"); }
             if out.contains_key(&n) { continue; }
             let far = horizon(&n);
-            let rgb = match (far, map, sky) { (true, _, Some(s)) => s, (_, Some(c), _) => c, _ => continue };
+            // Without a colour for everything, comp mode gives each picture its own.
+            let rgb = match (far, map, sky) { (true, _, Some(s)) => Some(s), (_, Some(c), _) => Some(c), _ if c.comp != Comp::Off => None, _ => continue };
+            if rgb.is_none() {
+                // Snow would hide the road, and it can't be made flat. This is its own height limit, far below every map.
+                if m.shader() == "citadel_snow.vfx" { m.put("g_flMaxHeight", V::F(-1e6)); out.insert(n, m.build()?); continue; }
+                if m.flatten(c.comp != Comp::Full, |t, tint| self.pale(t, tint))? { out.insert(n, m.build()?); continue; }
+            }
             let hide = far && sky.is_some() && m.shaped() || !far && m.shader() == "citadel_overlay.vfx";
             let shaped = m.shaped();
             for (param, t) in m.textures() {
-                if shared(&t) || reserved.contains(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
+                // Props borrow pictures from creatures and shops too, and not everything that uses those is in the map's list.
+                if shared(&t) || landmark(&t) && !t.starts_with("models/base/") || reserved.contains(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
                 let flat = |c: [u8; 4]| -> Res<Vec<u8>> { tex::flat(&self.vpk.read(&t)?, c) };
+                let rgb = match rgb { Some(c) => c, None => self.pale(&t, ([1.; 3], false))? };
                 // Alpha is the tint mask on walls, metalness on props and visibility on overlays. All should be off.
                 let solid = [rgb[0], rgb[1], rgb[2], 0];
                 let b = if param == "g_tColorWorldOverlay" || param == "g_tColorOverlay" { flat([222, 222, 222, 0])? }
@@ -233,24 +367,8 @@ impl Game {
                 out.insert(t, b);
             }
             let overlay = m.shader() == "citadel_overlay.vfx";
-            m.vectors(|k, w| {
-                if numbered(k, "g_vColorTint") || numbered(k, "g_vBorderTint") { Some(vec4([1.; 3], w)) }
-                else if numbered(k, "g_vAlbedoContrastSaturationBrightness") { Some(vec4([1.; 3], w)) }
-                else if numbered(k, "g_vEmissiveTint") || numbered(k, "g_vLayerSelfIllumTint") || far && numbered(k, "g_vSelfIllumTint") { Some(vec4([0.; 3], w)) }
-                else if overlay && (k == "g_vColorTranslucencyOutputRange" || k == "g_vNormalTranslucencyOutputRange" || k == "g_vRoughnessSelfIllumAoTranslucencyOutputRange") { Some(vec4([0.; 3], w)) }
-                else { None }
-            });
-            // Each placed object and painted corner carries its own colour, which would tint the new one.
-            let (all, each): (&[&str], &[&str]) = match m.shader() {
-                "environment_blend.vfx" => (&[], &["g_bModelTint", "g_fVertexColorStrength", "g_flWorldOverlayStrength", "g_flOverlayStrength", "g_flOverlayNormalStrength"]),
-                "environment_layer.vfx" | "environment_parallax_layered.vfx" => (&[], &["g_fVertexColorStrength", "g_flWorldOverlayStrength"]),
-                "environment_simple.vfx" => (&["g_flWorldOverlayStrength"], &[]),
-                "pbr.vfx" => (&["g_fVertexColorStrength1"], &[]),
-                "citadel_snow.vfx" => (&["g_flGlintIntensity", "g_flOverlayColorStrength", "g_flOverlayNormalStrength"], &[]),
-                _ => (&[], &[]),
-            };
-            for k in all { m.off(k); }
-            for (param, _) in m.textures() { if let Some(i) = param.strip_prefix("g_tColor").filter(|i| ["", "1", "2", "3"].contains(i)) { for k in each { m.off(&format!("{k}{}", if i.is_empty() { "1" } else { i })); } } }
+            m.vectors(|k, w| if far && numbered(k, "g_vSelfIllumTint") || overlay && (k == "g_vColorTranslucencyOutputRange" || k == "g_vNormalTranslucencyOutputRange" || k == "g_vRoughnessSelfIllumAoTranslucencyOutputRange") { Some(vec4([0.; 3], w)) } else { None });
+            m.untint();
             out.insert(n, m.build()?);
         }
         Ok(())
@@ -266,7 +384,8 @@ impl Game {
         }
         let mut sides: BTreeMap<String, usize> = BTreeMap::new();
         for n in &mats {
-            let m = Mat::open(&self.vpk.read(n)?).map_err(|e| format!("{n}: {e}"))?;
+            // Flat surfaces no longer use the game's pictures, so there's nothing left to shrink for them.
+            let m = match out.get(n) { Some(b) => Mat::open(b), None => Mat::open(&self.vpk.read(n)?) }.map_err(|e| format!("{n}: {e}"))?;
             let picture = c.detail != Detail::Flat || landmark(n) || m.shaped() || m.shader() == "citadel_overlay.vfx";
             for (param, t) in m.textures() {
                 if shared(&t) || out.contains_key(&t) || !self.vpk.has(&t) || !c.detail_heroes && t.starts_with("models/heroes") { continue; }
@@ -341,13 +460,18 @@ impl Game {
         self.hits(&c.body, "default", &mut out)?;
         self.hits(&c.kill, "lethal", &mut out)?;
         if c.gun < 0.995 { self.guns(c.gun, &mut out)?; }
-        if c.recolour { let h = self.heroes(citadel)?; self.recolour_heroes(c, &h, &mut out, &|f, s| p(0.05 + 0.4 * f, s))?; }
-        let (themed, side) = (c.map != MapTheme::Game || c.sky != Sky::Game, c.detail.side());
+        if c.paints_heroes() { let h = self.heroes(citadel)?; self.recolour_heroes(c, &h, &mut out, &|f, s| p(0.05 + 0.4 * f, s))?; }
+        let (themed, side) = (c.comp != Comp::Off || c.map_colour().is_some() || c.sky_colour().is_some(), c.detail.side());
         if themed || side.is_some() {
             p(0.45, "Reading the map");
             let (mats, skies) = self.map_info(citadel)?;
             if themed { self.world(c, &mats, &skies, &mut out, &|f, s| p(0.5 + 0.2 * f, s))?; }
             if let Some(d) = side { self.shrink(c, d, &mats, citadel, &mut out, &|f, s| p(0.7 + 0.25 * f, s))?; }
+        }
+        if c.comp != Comp::Off {
+            let like = self.vpk.names().filter(|n| n.starts_with("materials/default/") && n.ends_with(".vtex_c")).min().ok_or("The game's basic textures are missing")?;
+            let like = self.vpk.read(like)?;
+            for (n, rgba) in PAINTS { out.insert(format!("{n}_c"), tex::flat(&like, rgba)?); }
         }
         if out.is_empty() { return Err("Nothing to apply yet. Pick a colour, map, sky, texture detail or sound first.".into()); }
         // The marker is how the app recognises its own pack. It holds no file paths from this PC.

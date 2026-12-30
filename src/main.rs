@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-use aimlock::{audio::{self, Hit}, crosshair::Crosshair, pack::{Config, Detail, Game, Hero, MapTheme, Sky}, steam, tex::Rgb, vpk};
+use aimlock::{audio::{self, Hit}, crosshair::Crosshair, pack::{Comp, Config, Detail, Game, Hero, MapTheme, Sky}, steam, tex::Rgb, vpk};
 use eframe::egui::*;
 use std::{path::{Path, PathBuf}, sync::mpsc, time::{Duration, Instant}};
 mod scene;
@@ -97,7 +97,7 @@ impl App {
         theme(&cc.egui_ctx);
         let (tx, rx) = mpsc::channel();
         let cfg: Config = std::fs::read_to_string(config_file()).or_else(|_| std::fs::read_to_string(config_in("Deadtint"))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let look = Look::new(cfg.map.colour(cfg.map_custom), cfg.sky_colour(), if cfg.recolour { cfg.colour } else { PLAIN });
+        let look = Look::new(cfg.map_colour(), cfg.sky_colour(), cfg.comp, if cfg.paints_heroes() { cfg.colour } else { PLAIN });
         let mut a = App { hex: hex(cfg.colour), saved: cfg.clone(), cfg, applied: None, dirty_at: None, tab: Tab::Heroes, slot: Slot::All, hue: [0.; 3], look, preset: String::new(), aim_hex: String::new(), edge: 0.8, pasting: 0, game: None, heroes: vec![], installed: None, conflicts: vec![], busy: None, note: (String::new(), MUTED), tx, rx, ctx: cc.egui_ctx.clone() };
         let saved = Path::new(&a.cfg.game).to_path_buf();
         match (!a.cfg.game.is_empty()).then_some(saved).filter(|p| steam::is_game(p)).or_else(steam::detect) {
@@ -175,7 +175,7 @@ impl App {
     fn heroes_tab(&mut self, ui: &mut Ui) {
         let who = match &self.slot { Slot::All => "All heroes".to_string(), Slot::One(i) => self.heroes.iter().find(|h| &h.id == i).map_or(i.clone(), |h| h.name.clone()) };
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(self.cfg.recolour, |ui| {
+            ui.add_enabled_ui(self.cfg.paints_heroes(), |ui| {
                 ui.heading(&who);
                 ui.add_space(4.);
                 let r = ui.add(TextEdit::singleline(&mut self.hex).desired_width(76.).font(TextStyle::Monospace).margin(vec2(10., 7.)));
@@ -183,9 +183,14 @@ impl App {
                 if r.lost_focus() { self.hex = hex(self.colour()); }
                 if ui.button("Random").clicked() { self.set_colour(random_colour()); }
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| toggle(ui, &mut self.cfg.recolour, "Recolour"));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let mut on = self.cfg.paints_heroes();
+                let free = self.cfg.comp == Comp::Off;
+                let r = ui.add_enabled_ui(free, |ui| toggle(ui, &mut on, "Recolour")).inner.on_disabled_hover_text("Comp mode always colours heroes.");
+                if free && r.changed() { self.cfg.recolour = on; }
+            });
         });
-        ui.add_enabled_ui(self.cfg.recolour, |ui| {
+        ui.add_enabled_ui(self.cfg.paints_heroes(), |ui| {
             ui.add_space(2.);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -243,17 +248,38 @@ impl App {
     }
 
     fn world_tab(&mut self, ui: &mut Ui) {
-        ui.heading("Map");
-        ui.label(RichText::new("Replaces walls, floors and props with one smooth colour and hides decals.").color(MUTED));
+        // The player's own choices, which comp mode sets aside.
+        let (map, sky) = (self.cfg.map.colour(self.cfg.map_custom), self.cfg.sky.colour(self.cfg.sky_custom));
+        ui.heading("Comp mode");
+        ui.label(RichText::new("Solid heroes on a plain, pale map, with a black sky and no snow.").color(MUTED));
+        let w = ((ui.available_width() - 16.) / 3.).floor();
+        let hero = if self.cfg.recolour { self.cfg.colour } else { PLAIN };
+        ui.horizontal(|ui| for c in Comp::ALL {
+            let look = if c == Comp::Off { Look::new(map, sky, c, hero) } else { Look::new(None, Some([0; 3]), c, self.cfg.colour) };
+            if theme_card(ui, w, c.name(), &look, true, self.cfg.comp == c) { self.cfg.comp = c; }
+        });
+        ui.label(RichText::new(match self.cfg.comp {
+            Comp::Off => "Heroes and the map follow your own choices.",
+            Comp::Heroes => "Heroes lose all light and shadow. The map keeps them.",
+            Comp::Full => "Heroes and map lose all light and shadow. Objectives keep theirs.",
+        }).color(MUTED));
+        ui.add_space(12.);
+        let own = self.cfg.comp == Comp::Off;
+        const SET_ASIDE: &str = "Comp mode picks this. Your own choice comes back when it's off.";
         let w = ((ui.available_width() - 24.) / 4.).floor();
-        ui.horizontal_wrapped(|ui| for t in MapTheme::ALL { if theme_card(ui, w, t.name(), t.colour(self.cfg.map_custom), self.cfg.sky_colour(), self.cfg.map == t) { self.cfg.map = t; } });
-        if self.cfg.map == MapTheme::Custom { ui.push_id("map", |ui| paint_box(ui, &mut self.cfg.map_custom, &mut self.hue[1])); }
+        ui.heading("Map");
+        ui.label(RichText::new(if own { "Replaces walls, floors and props with one smooth colour and hides decals." } else { SET_ASIDE }).color(MUTED));
+        ui.add_enabled_ui(own, |ui| {
+            ui.horizontal_wrapped(|ui| for t in MapTheme::ALL { if theme_card(ui, w, t.name(), &Look::new(t.colour(self.cfg.map_custom), sky, Comp::Off, PLAIN), false, self.cfg.map == t) { self.cfg.map = t; } });
+            if own && self.cfg.map == MapTheme::Custom { ui.push_id("map", |ui| paint_box(ui, &mut self.cfg.map_custom, &mut self.hue[1])); }
+        });
         ui.add_space(12.);
         ui.heading("Sky");
-        ui.label(RichText::new("One flat colour. Clouds and distant scenery take the sky colour or disappear.").color(MUTED));
-        let map = self.cfg.map.colour(self.cfg.map_custom);
-        ui.horizontal(|ui| for (s, n, c) in [(Sky::Game, "Game default", None), (Sky::PitchBlack, "Pitch black", Some([0; 3])), (Sky::Custom, "Custom", Some(self.cfg.sky_custom))] { if theme_card(ui, w, n, map, c, self.cfg.sky == s) { self.cfg.sky = s; } });
-        if self.cfg.sky == Sky::Custom { ui.push_id("sky", |ui| paint_box(ui, &mut self.cfg.sky_custom, &mut self.hue[2])); }
+        ui.label(RichText::new(if own { "One flat colour. Clouds and distant scenery take the sky colour or disappear." } else { SET_ASIDE }).color(MUTED));
+        ui.add_enabled_ui(own, |ui| {
+            ui.horizontal(|ui| for (s, n) in [(Sky::Game, "Game default"), (Sky::PitchBlack, "Pitch black"), (Sky::Custom, "Custom")] { if theme_card(ui, w, n, &Look::new(map, s.colour(self.cfg.sky_custom), Comp::Off, PLAIN), false, self.cfg.sky == s) { self.cfg.sky = s; } });
+            if own && self.cfg.sky == Sky::Custom { ui.push_id("sky", |ui| paint_box(ui, &mut self.cfg.sky_custom, &mut self.hue[2])); }
+        });
         ui.add_space(12.);
         ui.horizontal(|ui| {
             ui.heading("Texture detail");
@@ -373,9 +399,10 @@ impl App {
         let file = |h: &Hit| if h.path.is_empty() { "Game default".into() } else { format!("{} ({:.0}%{})", Path::new(&h.path.replace('\\', "/")).file_name().unwrap_or_default().to_string_lossy(), h.volume * 100., if h.pitch != 0. { format!(", {:+.0} st", h.pitch) } else { String::new() }) };
         let own = c.heroes.len();
         let rows = [
-            ("Heroes", if !c.recolour { "Game default".into() } else if own == 0 { format!("{} for everyone", hex(c.colour)) } else { format!("{}, {own} with their own colour", hex(c.colour)) }),
-            ("Map", if c.map == MapTheme::Custom { hex(c.map_custom) } else { c.map.name().into() }),
-            ("Sky", match c.sky { Sky::Game => "Game default".into(), Sky::PitchBlack => "Pitch black".into(), Sky::Custom => hex(c.sky_custom) }),
+            ("Comp mode", c.comp.name().into()),
+            ("Heroes", if !c.paints_heroes() { "Game default".into() } else if own == 0 { format!("{} for everyone", hex(c.colour)) } else { format!("{}, {own} with their own colour", hex(c.colour)) }),
+            ("Map", if c.comp != Comp::Off { "Picked by comp mode".into() } else if c.map == MapTheme::Custom { hex(c.map_custom) } else { c.map.name().into() }),
+            ("Sky", match c.sky { _ if c.comp != Comp::Off => "Picked by comp mode".into(), Sky::Game => "Game default".into(), Sky::PitchBlack => "Pitch black".into(), Sky::Custom => hex(c.sky_custom) }),
             ("Texture detail", format!("{}{}", c.detail.name(), if c.detail != Detail::Game && c.detail_heroes { ", heroes too" } else { "" })),
             ("Guns", if c.gun >= 0.995 { "Unchanged".into() } else if c.gun < 0.005 { "Silent".into() } else { format!("{:.0}%", c.gun * 100.) }),
             ("Headshot", file(&c.head)), ("Body shot", file(&c.body)), ("Killing blow", file(&c.kill)),
@@ -409,8 +436,8 @@ impl App {
     fn stage(&mut self, ui: &mut Ui) {
         let r = ui.max_rect();
         let k = 1. - (-14. * ui.input(|i| i.stable_dt).min(0.05)).exp();
-        let hero = if self.cfg.recolour { self.colour() } else { PLAIN };
-        if self.look.ease(self.cfg.map.colour(self.cfg.map_custom), self.cfg.sky_colour(), hero, k) { ui.ctx().request_repaint(); }
+        let hero = if self.cfg.paints_heroes() { self.colour() } else { PLAIN };
+        if self.look.ease(self.cfg.map_colour(), self.cfg.sky_colour(), self.cfg.comp, hero, k) { ui.ctx().request_repaint(); }
         let p = ui.painter_at(r);
         let chest = scene::stage(&p, r, &self.look, 156.);
         let (height, unit) = screen(ui);
@@ -581,10 +608,10 @@ fn hero_chip(ui: &mut Ui, w: f32, name: &str, c: Rgb, own: bool, on: bool) -> bo
     s.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, name));
     s.clicked()
 }
-fn theme_card(ui: &mut Ui, w: f32, n: &str, c: Option<Rgb>, sky: Option<Rgb>, on: bool) -> bool {
+fn theme_card(ui: &mut Ui, w: f32, n: &str, look: &Look, hero: bool, on: bool) -> bool {
     let (r, s) = ui.allocate_exact_size(vec2(w, 112.), Sense::click());
     let mut pic = r; pic.set_bottom(r.bottom() - 28.);
-    scene::card(&ui.painter_at(pic), pic, &Look::new(c, sky, PLAIN));
+    scene::card(&ui.painter_at(pic), pic, look, hero);
     round_off(ui, pic, 8.);
     ui.painter().text(pos2(r.left() + 2., r.bottom() - 13.), Align2::LEFT_CENTER, n, FontId::new(14., if on { bold() } else { FontFamily::Proportional }), if on { TEXT } else { MUTED });
     ui.painter().rect_stroke(pic, 8., if on { Stroke::new(2.5_f32, PAINT) } else { Stroke::new(1.0_f32, if s.hovered() || s.has_focus() { TEXT } else { LINE }) }, StrokeKind::Inside);

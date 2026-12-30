@@ -1,5 +1,5 @@
 //! The street sketch that shows hero, map and sky colours together. Plain shapes, no game art.
-use aimlock::{crosshair::Crosshair, tex::Rgb};
+use aimlock::{crosshair::Crosshair, pack::Comp, tex::{self, Rgb}};
 use eframe::egui::*;
 
 type C = [f32; 3];
@@ -34,16 +34,21 @@ fn mix(a: C, b: C, t: f32) -> C { std::array::from_fn(|i| a[i] + (b[i] - a[i]) *
 fn mul(c: C, f: f32) -> C { c.map(|v| v * f) }
 fn col(c: C) -> Color32 { let [r, g, b] = c.map(|v| v.clamp(0., 255.) as u8); Color32::from_rgb(r, g, b) }
 
+/// The plain colour comp mode gives a wall.
+fn pale(c: C) -> C { tex::pale(c.map(|v| tex::linear(v as u8))).map(f32::from) }
+
 /// Colours on show. `flat` and `cover` say how much of the map and sky is painted over, 0 to 1.
+/// For comp mode, `pale` is how washed out the walls are, and `solid` and `unlit` how much shading heroes and the map have lost.
 #[derive(Clone, Copy, Default)]
-pub struct Look { hero: C, map: C, flat: f32, sky: C, cover: f32 }
+pub struct Look { hero: C, map: C, flat: f32, sky: C, cover: f32, pale: f32, solid: f32, unlit: f32 }
 impl Look {
-    pub fn new(map: Option<Rgb>, sky: Option<Rgb>, hero: Rgb) -> Look { let mut l = Look::default(); l.ease(map, sky, hero, 1.); l }
+    pub fn new(map: Option<Rgb>, sky: Option<Rgb>, comp: Comp, hero: Rgb) -> Look { let mut l = Look::default(); l.ease(map, sky, comp, hero, 1.); l }
     /// Moves a fraction `k` of the way to new colours. True while there's further to go.
-    pub fn ease(&mut self, map: Option<Rgb>, sky: Option<Rgb>, hero: Rgb, k: f32) -> bool {
+    pub fn ease(&mut self, map: Option<Rgb>, sky: Option<Rgb>, comp: Comp, hero: Rgb, k: f32) -> bool {
         let mut moving = false;
         let mut go = |v: &mut f32, to: f32, near: f32| { *v = if k >= 1. || (to - *v).abs() < near { to } else { moving = true; *v + (to - *v) * k } };
         for i in 0..3 { go(&mut self.hero[i], hero[i] as f32, 1.); }
+        for (v, on) in [(&mut self.pale, comp != Comp::Off), (&mut self.solid, comp != Comp::Off), (&mut self.unlit, comp == Comp::Full)] { go(v, on as u8 as f32, 0.01); }
         for (c, t, to) in [(&mut self.map, &mut self.flat, map), (&mut self.sky, &mut self.cover, sky)] {
             if let Some(n) = to { for i in 0..3 { if *t == 0. { c[i] = n[i] as f32; } else { go(&mut c[i], n[i] as f32, 1.); } } }
             go(t, to.is_some() as u8 as f32, 0.01);
@@ -83,7 +88,10 @@ fn street(p: &Painter, r: Rect, l: &Look, eye: Pos2, f: f32) {
     let quad = |a: (f32, f32, f32), b: (f32, f32, f32), c: C| poly(p, vec![at(a.0, a.1, a.2), at(a.0, b.1, a.2), at(b.0, b.1, b.2), at(b.0, a.1, b.2)], c);
     let sky = |c: C| mix(c, l.sky, l.cover);
     let fog = mix([150., 82., 78.], l.sky, l.cover * 0.6);
-    let far = |c: C, z: f32, k: f32| mix(c, fog, ((z - 4.).max(0.) / 46.).powf(0.75).min(0.86) * k);
+    let far = |c: C, z: f32, k: f32| mix(c, fog, ((z - 4.).max(0.) / 46.).powf(0.75).min(0.86) * k * (1. - 0.85 * l.unlit));
+    // Light and shade, which fade away with the lighting.
+    let lit = |c: C, k: f32| mul(c, k + (1. - k) * l.unlit);
+    let road = pale([87., 85., 84.]);
 
     gradient(p, Rect::from_min_max(r.min, pos2(r.right(), eye.y + 2.)), &[(0., [25., 23., 53.]), (0.45, [81., 54., 92.]), (0.8, [180., 90., 77.]), (1., [242., 154., 94.])].map(|(t, c)| (t, col(sky(c)))));
     for i in 0..18 { let (x, y) = ((i * 37 % 97) as f32 / 97., (i * 53 % 89) as f32 / 89.); p.circle_filled(r.min + vec2(x * r.width(), y * (eye.y - r.top()) * 0.55), 0.6 + (i % 3) as f32 * 0.25, col([255., 226., 214.]).gamma_multiply(0.55 * (1. - y) * (1. - l.cover))); }
@@ -93,50 +101,53 @@ fn street(p: &Painter, r: Rect, l: &Look, eye: Pos2, f: f32) {
         poly(p, vec![a, pos2(a.x, b.y), tip, b, pos2(b.x, a.y)], sky([112., 66., 74.]));
     }
 
-    let ground = |c: C, k: f32| col(mix(c, mul(l.map, k), l.flat));
-    gradient(p, Rect::from_min_max(pos2(r.left(), eye.y), r.max), &[(0., col(mix(mix([148., 83., 78.], mul(l.map, 0.8), l.flat), fog, 0.45))), (0.22, ground([75., 56., 67.], 0.66)), (1., ground([34., 29., 41.], 0.4))]);
-    let joint = |a: f32| col(mul(mix([44., 34., 50.], l.map, l.flat), 0.45)).gamma_multiply(a * (1. - 0.55 * l.flat));
+    let ground = |c: C, k: f32| mix(mix(c, mul(l.map, k), l.flat), lit(road, k), l.pale);
+    gradient(p, Rect::from_min_max(pos2(r.left(), eye.y), r.max), &[(0., col(mix(ground([148., 83., 78.], 0.8), fog, 0.45 * (1. - 0.85 * l.unlit)))), (0.22, col(ground([75., 56., 67.], 0.66))), (1., col(ground([34., 29., 41.], 0.4)))]);
+    let joint = |a: f32| col(mul(mix([44., 34., 50.], l.map, l.flat), 0.45)).gamma_multiply(a * (1. - 0.55 * l.flat) * (1. - l.pale));
     let mut z = 1.6;
     while z < 40. { p.line_segment([at(-5.2, 0., z), at(5.2, 0., z)], Stroke::new((4. / z).max(0.7), joint(0.6 * (1. - z / 42.)))); z *= 1.17; }
     for x in [-3.6, -1.8, 0., 1.8, 3.6] { p.line_segment([at(x, 0., 1.5), at(x, 0., 40.)], Stroke::new(1.0_f32, joint(0.35))); }
 
     for (i, &(z0, z1, h, left, right)) in BLOCKS.iter().enumerate() { for (s, side, base) in [(0, -1., left), (1, 1., right)] {
         let (x, h) = (side * 5.2, h + s as f32 * ((i * 7 % 5) as f32 - 2.));
-        let lit = if s == 0 { 0.62 + 0.12 * l.flat } else { 0.98 };
-        let c = mul(mix(base, l.map, l.flat), lit);
+        let c = lit(mix(mix(base, l.map, l.flat), pale(base), l.pale), if s == 0 { 0.62 + 0.12 * l.flat } else { 0.98 });
         let wall = far(c, (z0 + z1) * 0.5, 0.8);
-        if i < 5 { quad((x, 0., z0), (x * 4., h, z0), far(mul(c, 0.58), z0, 0.8)); }
+        if i < 5 { quad((x, 0., z0), (x * 4., h, z0), far(lit(c, 0.58), z0, 0.8)); }
         quad((x, 0., z0), (x, h, z1), wall);
-        quad((x, h - 0.45, z0), (x, h, z1), mix(wall, [255., 190., 140.], 0.18 * (1. - 0.6 * l.flat)));
-        quad((x, 0., z0), (x, 0.7, z1), mul(wall, 0.74));
+        quad((x, h - 0.45, z0), (x, h, z1), mix(wall, [255., 190., 140.], 0.18 * (1. - 0.6 * l.flat) * (1. - l.unlit)));
+        quad((x, 0., z0), (x, 0.7, z1), lit(wall, 0.74));
         let n = ((z1 - z0) / 1.7).round().max(2.) as usize;
         let d = (z1 - z0) / n as f32;
         for a in 0..n { for j in 0..((h - 1.6) / 2.5) as usize {
             let (za, zb, y) = (z0 + d * (a as f32 + 0.27), z0 + d * (a as f32 + 0.73), 1.7 + j as f32 * 2.5);
-            let pane = |c: C| mix(far(c, za, 0.5), mul(wall, 0.84), l.flat);
+            let plain = |c: C| mix(c, far(lit(pale([60., 62., 70.]), 0.8), za, 0.5), l.pale);
+            let pane = |c: C| plain(mix(far(c, za, 0.5), mul(wall, 0.84), l.flat));
             if (a * 5 + j * 3 + i * 7 + s * 2) % 7 < 2 { quad((x, y, za), (x, y + 1.5, zb), pane([232., 150., 72.])); quad((x, y, za), (x, y + 1.5, (za + zb) * 0.5), pane([255., 196., 112.])); }
-            else { quad((x, y, za), (x, y + 1.5, zb), mix(mul(wall, 0.55), mul(wall, 0.84), l.flat)); }
+            else { quad((x, y, za), (x, y + 1.5, zb), plain(mix(mul(wall, 0.55), mul(wall, 0.84), l.flat))); }
         } }
     } }
     for (x, z) in [(-3.9, 15.), (3.9, 12.5), (-3.9, 8.2), (3.9, 6.6)] {
         let (foot, top, m) = (at(x, 0., z), at(x, 4.1, z), f / z);
-        glow(p, foot, vec2(2. * m, 0.4 * m), LAMP, 0.4);
+        glow(p, foot, vec2(2. * m, 0.4 * m), LAMP, 0.4 * (1. - l.unlit));
         p.line_segment([foot, top], Stroke::new((0.13 * m).max(1.), Color32::from_rgb(23, 19, 28)));
         glow(p, top, Vec2::splat(2.2 * m), LAMP, 0.7);
         p.rect_filled(Rect::from_center_size(top, vec2(0.36, 0.52) * m), 1., Color32::from_rgb(255, 228, 178));
     }
 }
 
+fn figure(p: &Painter, foot: Pos2, h: f32, l: &Look) {
+    glow(p, foot, vec2(0.62, 0.12) * h, l.hero, 0.6 * (1. - l.solid));
+    p.add(Shape::convex_polygon([(-0.1, 0.), (0.12, 0.), (0.62, 0.12), (0.28, 0.14)].map(|(x, y)| foot + vec2(x, y) * h).to_vec(), Color32::from_black_alpha((130. * (1. - l.unlit)) as u8), Stroke::NONE));
+    let at = |q: &(f32, f32)| foot + vec2(q.0, q.1 - 199.) * h / 200.;
+    for (k, pts) in FIGURE { poly(p, pts.iter().map(at).collect(), mul(l.hero, k + (1. - k) * l.solid)); }
+    if l.solid < 1. { for pts in RIM { p.add(Shape::line(pts.iter().map(at).collect(), Stroke::new(h / 220., col(mix(l.hero, LAMP, 0.55)).gamma_multiply(1. - l.solid)))); } }
+}
 /// Large view with a hero, leaving `floor` pixels free under the feet.
 pub fn stage(p: &Painter, r: Rect, l: &Look, floor: f32) -> Pos2 {
     let foot = pos2(r.center().x, r.bottom() - floor);
     street(p, r, l, pos2(foot.x + 4., r.top() + r.height() * 0.44), r.width() * 0.73);
     let h = (r.height() * 0.6).min(r.width() * 1.05);
-    glow(p, foot, vec2(0.62, 0.12) * h, l.hero, 0.6);
-    p.add(Shape::convex_polygon([(-0.1, 0.), (0.12, 0.), (0.62, 0.12), (0.28, 0.14)].map(|(x, y)| foot + vec2(x, y) * h).to_vec(), Color32::from_black_alpha(130), Stroke::NONE));
-    let at = |q: &(f32, f32)| foot + vec2(q.0, q.1 - 199.) * h / 200.;
-    for (k, pts) in FIGURE { poly(p, pts.iter().map(at).collect(), mul(l.hero, *k)); }
-    for pts in RIM { p.add(Shape::line(pts.iter().map(at).collect(), Stroke::new(h / 220., col(mix(l.hero, LAMP, 0.55))))); }
+    figure(p, foot, h, l);
     foot - vec2(0., h * 0.61)
 }
 /// Draws `c` around `at`, with `unit` points for each 1/1080 of a screen `height` pixels high.
@@ -172,5 +183,8 @@ pub fn bricks(p: &Painter, r: Rect, cell: f32) {
     } }
     p.add(m);
 }
-/// Small view of the street alone.
-pub fn card(p: &Painter, r: Rect, l: &Look) { street(p, r, l, r.center() + vec2(0., r.height() * 0.06), r.width() * 0.5); }
+/// Small view of the street, with or without a hero.
+pub fn card(p: &Painter, r: Rect, l: &Look, hero: bool) {
+    street(p, r, l, r.center() + vec2(0., r.height() * 0.06), r.width() * 0.5);
+    if hero { figure(p, r.center_bottom() - vec2(0., r.height() * 0.07), r.height() * 0.74, l); }
+}

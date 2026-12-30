@@ -1,5 +1,6 @@
 //! Compiled resource container (`*_c` files): blocks plus trailing stream data.
 use crate::{kv3::{self, V}, vpk::Res};
+use std::collections::BTreeSet;
 
 pub struct Resource { version: u16, pub blocks: Vec<([u8; 4], Vec<u8>)>, pub stream: Vec<u8> }
 
@@ -24,6 +25,19 @@ impl Resource {
     pub fn set(&mut self, t: &[u8; 4], d: Vec<u8>) { if let Some(b) = self.blocks.iter_mut().find(|b| &b.0 == t) { b.1 = d } else { self.blocks.push((*t, d)) } }
     pub fn kv(&self, t: &[u8; 4]) -> Res<V> { kv3::read(self.block(t)?) }
     pub fn set_kv(&mut self, t: &[u8; 4], v: &V) -> Res<()> { let f = self.block(t)?.get(4..20).ok_or("KV3 header is cut short")?.to_vec(); self.set(t, kv3::write(v, &f)?); Ok(()) }
+    /// Replaces the list of files this one needs. The game only loads textures that are on it.
+    pub fn set_refs(&mut self, names: &BTreeSet<String>) {
+        let mut d = [8, names.len() as u32].map(u32::to_le_bytes).concat();
+        let mut text = vec![];
+        for (i, n) in names.iter().enumerate() {
+            d.extend(name_id(n).to_le_bytes());
+            // How far ahead the name is. Names follow the last entry.
+            d.extend((((names.len() - i) * 16 - 8 + text.len()) as u64).to_le_bytes());
+            text.extend(n.as_bytes()); text.push(0);
+        }
+        d.extend(text);
+        self.set(b"RERL", d);
+    }
     pub fn build(&self) -> Vec<u8> {
         let mut out = vec![0; 16 + self.blocks.len() * 12];
         for (i, (t, d)) in self.blocks.iter().enumerate() {
@@ -43,6 +57,26 @@ impl Resource {
         out.extend(&self.stream);
         out
     }
+}
+
+/// The number the game finds a file by: MurmurHash64B of its name.
+fn name_id(n: &str) -> u64 {
+    const M: u32 = 0x5bd1e995;
+    let mix = |k: u32| { let k = k.wrapping_mul(M); (k ^ (k >> 24)).wrapping_mul(M) };
+    let (mut a, mut b) = (0xedabcdef ^ n.len() as u32, 0u32);
+    let words = n.as_bytes().chunks_exact(4);
+    let rest = words.remainder();
+    for (i, w) in words.enumerate() {
+        let k = mix(u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+        if i % 2 == 0 { a = a.wrapping_mul(M) ^ k } else { b = b.wrapping_mul(M) ^ k }
+    }
+    if !rest.is_empty() {
+        for (i, x) in rest.iter().enumerate() { b ^= (*x as u32) << (8 * i); }
+        b = b.wrapping_mul(M);
+    }
+    a = (a ^ (b >> 18)).wrapping_mul(M); b = (b ^ (a >> 22)).wrapping_mul(M);
+    a = (a ^ (b >> 17)).wrapping_mul(M); b = (b ^ (a >> 19)).wrapping_mul(M);
+    (a as u64) << 32 | b as u64
 }
 
 /// Paths listed in the external-reference block. Works on a truncated file as long as RERL is inside it.

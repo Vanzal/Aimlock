@@ -4,6 +4,23 @@ use crate::{res::Resource, vpk::Res};
 pub type Rgb = [u8; 3];
 pub fn linear(c: u8) -> f32 { let x = c as f32 / 255.; if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) } }
 pub fn linear3(c: Rgb) -> [f32; 3] { c.map(linear) }
+/// How much light must leave a surface to show as this colour. Undoes the game's tone curve, from postprocessing/basepostprocess_deadlock.vpost.
+pub fn light(c: Rgb) -> [f32; 3] {
+    const SHOULDER: f32 = 0.3538;
+    const LINE: f32 = 0.3258;
+    const ANGLE: f32 = 0.2528;
+    const TOE: f32 = 0.6966 * 0.7819;
+    const WHITE: f32 = 3.9996;
+    const EXPOSURE: f32 = 2.8 * 1.865;
+    const TOP: f32 = WHITE * (SHOULDER * WHITE + ANGLE * LINE) / (WHITE * (SHOULDER * WHITE + LINE) + TOE);
+    linear3(c).map(|y| { let y = y * TOP; let (a, b) = (SHOULDER * (1. - y), LINE * (ANGLE - y)); ((b * b + 4. * a * y * TOE).sqrt() - b) / (2. * a) / EXPOSURE })
+}
+/// A washed-out version of a linear colour. Dark windows, roads and pale walls still differ, but nothing competes with a hero.
+pub fn pale(c: [f32; 3]) -> Rgb {
+    let s = c.map(|x| { let x = x.clamp(0., 1.); if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1. / 2.4) - 0.055 } });
+    let l = s[0] * 0.2125 + s[1] * 0.7154 + s[2] * 0.0721;
+    s.map(|x| (((0.25 + 0.87 * l).min(0.9) + 0.35 * (x - l)) * 255.).round() as u8)
+}
 
 fn header(orig: &[u8], reflect: [f32; 4], w: u16, h: u16, fmt: u8, mips: u8) -> Vec<u8> {
     let flags = u16::from_le_bytes([orig[2], orig[3]]) & 7; // keep clamp modes only
@@ -19,6 +36,8 @@ fn header(orig: &[u8], reflect: [f32; 4], w: u16, h: u16, fmt: u8, mips: u8) -> 
 fn data(r: &Resource) -> Res<&Vec<u8>> { let d = r.block(b"DATA")?; if d.len() < 40 { Err("Texture header is cut short".into()) } else { Ok(d) } }
 /// Width, height, format and number of stored sizes.
 fn layout(d: &[u8]) -> (usize, usize, u8, usize) { (u16::from_le_bytes([d[20], d[21]]) as usize, u16::from_le_bytes([d[22], d[23]]) as usize, d[26], d[27].clamp(1, 16) as usize) }
+/// Average linear colour and alpha, which the header carries, so the start of the file is enough.
+pub fn average(head: &[u8]) -> Res<[f32; 4]> { let r = Resource::parse(head)?; let d = data(&r)?; Ok(std::array::from_fn(|i| f32::from_le_bytes([d[4 + i * 4], d[5 + i * 4], d[6 + i * 4], d[7 + i * 4]]))) }
 /// Types of the extra records after the header. 1 is a tiny stand-in shown while loading, 3 the source's size, 4 means sizes are compressed one by one.
 fn extras(d: &[u8]) -> Option<Vec<u8>> {
     let u = |o: usize| Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?) as usize);
