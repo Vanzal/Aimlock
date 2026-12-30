@@ -1,20 +1,26 @@
 #![windows_subsystem = "windows"]
-use aimlock::{audio::{self, Hit}, pack::{Config, Game, Hero, MapTheme, Sky}, steam, tex::Rgb, vpk};
+use aimlock::{audio::{self, Hit}, crosshair::Crosshair, pack::{Config, Detail, Game, Hero, MapTheme, Sky}, steam, tex::Rgb, vpk};
 use eframe::egui::*;
 use std::{path::{Path, PathBuf}, sync::mpsc, time::{Duration, Instant}};
+mod scene;
+use scene::Look;
 
-const INK: Color32 = Color32::from_rgb(24, 22, 28);
-const PANEL: Color32 = Color32::from_rgb(34, 31, 39);
-const RAISED: Color32 = Color32::from_rgb(48, 44, 55);
-const LINE: Color32 = Color32::from_rgb(66, 61, 75);
+const WELL: Color32 = Color32::from_rgb(16, 14, 20);
+const INK: Color32 = Color32::from_rgb(23, 20, 28);
+const PANEL: Color32 = Color32::from_rgb(31, 27, 37);
+const CHIP: Color32 = Color32::from_rgb(41, 36, 47);
+const RAISED: Color32 = Color32::from_rgb(53, 47, 63);
+const LINE: Color32 = Color32::from_rgb(74, 67, 84);
 const TEXT: Color32 = Color32::from_rgb(244, 236, 222);
-const MUTED: Color32 = Color32::from_rgb(172, 164, 176);
+const MUTED: Color32 = Color32::from_rgb(181, 173, 185);
 const PAINT: Color32 = Color32::from_rgb(255, 92, 56);
 const WARN: Color32 = Color32::from_rgb(255, 190, 92);
+/// Hero colour in the preview when heroes aren't recoloured.
+const PLAIN: Rgb = [142, 112, 92];
 const SWATCHES: [Rgb; 16] = [[0, 255, 0], [255, 0, 0], [0, 140, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 128, 0], [255, 255, 255], [128, 255, 0], [255, 0, 110], [120, 60, 255], [0, 255, 150], [255, 200, 120], [160, 160, 170], [90, 20, 30], [15, 15, 18]];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Tab { Heroes, World, Sound, Pack }
+enum Tab { Heroes, World, Aim, Sound, Pack }
 #[derive(Clone, PartialEq)]
 enum Slot { All, One(String) }
 
@@ -29,7 +35,9 @@ enum Msg {
 
 struct App {
     cfg: Config, applied: Option<Config>, saved: Config, dirty_at: Option<Instant>,
-    tab: Tab, slot: Slot, hue: f32, hex: String, preset: String,
+    tab: Tab, slot: Slot, hue: [f32; 3], look: Look, hex: String, preset: String,
+    /// The crosshair's colour as typed, its last visible outline strength, and frames left to wait for the clipboard.
+    aim_hex: String, edge: f32, pasting: u8,
     game: Option<PathBuf>, heroes: Vec<Hero>, installed: Option<PathBuf>, conflicts: Vec<(u32, usize)>,
     busy: Option<(f32, String)>, note: (String, Color32), tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>, ctx: Context,
 }
@@ -66,17 +74,17 @@ fn theme(ctx: &Context) {
     ctx.set_fonts(f);
     ctx.set_theme(Theme::Dark);
     ctx.all_styles_mut(|s| {
-        s.text_styles = [(TextStyle::Body, FontId::proportional(15.)), (TextStyle::Button, FontId::new(15., bold())), (TextStyle::Small, FontId::proportional(13.)), (TextStyle::Heading, FontId::new(24., head())), (TextStyle::Monospace, FontId::monospace(14.))].into();
+        s.text_styles = [(TextStyle::Body, FontId::proportional(15.)), (TextStyle::Button, FontId::new(15., bold())), (TextStyle::Small, FontId::proportional(13.)), (TextStyle::Heading, FontId::new(26., head())), (TextStyle::Monospace, FontId::monospace(14.))].into();
         s.spacing.item_spacing = vec2(8., 8.);
         s.spacing.button_padding = vec2(12., 7.);
         s.spacing.interact_size.y = 32.;
         s.spacing.slider_width = 220.;
         let v = &mut s.visuals;
-        v.panel_fill = INK; v.window_fill = PANEL; v.extreme_bg_color = Color32::from_rgb(17, 15, 20);
+        v.panel_fill = INK; v.window_fill = PANEL; v.extreme_bg_color = WELL;
         v.override_text_color = Some(TEXT);
         v.selection.bg_fill = PAINT.gamma_multiply(0.55); v.selection.stroke = Stroke::new(1.0_f32, TEXT);
         v.hyperlink_color = PAINT;
-        let r = CornerRadius::same(5);
+        let r = CornerRadius::same(7);
         for (w, fill, line) in [(&mut v.widgets.noninteractive, PANEL, LINE), (&mut v.widgets.inactive, RAISED, Color32::TRANSPARENT), (&mut v.widgets.hovered, shade(RAISED, 1.3), LINE), (&mut v.widgets.active, shade(RAISED, 1.5), PAINT), (&mut v.widgets.open, RAISED, LINE)] {
             w.bg_fill = fill; w.weak_bg_fill = fill; w.bg_stroke = Stroke::new(1.0_f32, line); w.corner_radius = r; w.expansion = 0.;
         }
@@ -89,7 +97,8 @@ impl App {
         theme(&cc.egui_ctx);
         let (tx, rx) = mpsc::channel();
         let cfg: Config = std::fs::read_to_string(config_file()).or_else(|_| std::fs::read_to_string(config_in("Deadtint"))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut a = App { hex: hex(cfg.colour), saved: cfg.clone(), cfg, applied: None, dirty_at: None, tab: Tab::Heroes, slot: Slot::All, hue: 0., preset: String::new(), game: None, heroes: vec![], installed: None, conflicts: vec![], busy: None, note: (String::new(), MUTED), tx, rx, ctx: cc.egui_ctx.clone() };
+        let look = Look::new(cfg.map.colour(cfg.map_custom), cfg.sky_colour(), if cfg.recolour { cfg.colour } else { PLAIN });
+        let mut a = App { hex: hex(cfg.colour), saved: cfg.clone(), cfg, applied: None, dirty_at: None, tab: Tab::Heroes, slot: Slot::All, hue: [0.; 3], look, preset: String::new(), aim_hex: String::new(), edge: 0.8, pasting: 0, game: None, heroes: vec![], installed: None, conflicts: vec![], busy: None, note: (String::new(), MUTED), tx, rx, ctx: cc.egui_ctx.clone() };
         let saved = Path::new(&a.cfg.game).to_path_buf();
         match (!a.cfg.game.is_empty()).then_some(saved).filter(|p| steam::is_game(p)).or_else(steam::detect) {
             Some(g) => a.open_game(g),
@@ -103,6 +112,7 @@ impl App {
         std::thread::spawn(move || f(&|m| { let _ = tx.send(m); ctx.request_repaint(); }));
     }
     fn open_game(&mut self, g: PathBuf) {
+        if self.game.as_ref() != Some(&g) { self.applied = None; }
         self.cfg.game = g.to_string_lossy().into_owned();
         self.game = Some(g.clone());
         self.busy = Some((0., "Reading Deadlock's files".into()));
@@ -118,6 +128,7 @@ impl App {
         self.spawn(move |send| {
             let tx = std::sync::Mutex::new(tx);
             let go = || -> Result<PathBuf, String> {
+                if let Some(p) = &save_as { steam::can_save(p)?; }
                 let files = Game::open(&g)?.build(&c, &g, &|f, s| { let _ = tx.lock().unwrap().send(Msg::Progress(f, s.into())); ctx.request_repaint(); })?;
                 let _ = tx.lock().unwrap().send(Msg::Progress(0.97, "Writing the pack".into()));
                 let p = match &save_as { Some(p) => p.clone(), None => { std::fs::create_dir_all(g.join("addons")).map_err(|e| format!("Can't create the addons folder: {e}"))?; steam::target(&g)? } };
@@ -152,8 +163,8 @@ impl App {
     }
     fn store(&mut self) {
         self.dirty_at = None;
-        let p = config_file();
-        let r = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, serde_json::to_string_pretty(&self.cfg).unwrap()));
+        let p = config_file(); let t = p.with_extension("tmp");
+        let r = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&t, serde_json::to_string_pretty(&self.cfg).unwrap())).and_then(|_| std::fs::rename(&t, &p));
         if let Err(e) = r { self.say(format!("Couldn't save your settings: {e}"), WARN); }
     }
 
@@ -162,33 +173,38 @@ impl App {
     fn select(&mut self, s: Slot) { self.slot = s; self.hex = hex(self.colour()); }
 
     fn heroes_tab(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| { ui.heading("Heroes"); ui.with_layout(Layout::right_to_left(Align::Center), |ui| { ui.checkbox(&mut self.cfg.recolour, "Recolour heroes"); }); });
+        let who = match &self.slot { Slot::All => "All heroes".to_string(), Slot::One(i) => self.heroes.iter().find(|h| &h.id == i).map_or(i.clone(), |h| h.name.clone()) };
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(self.cfg.recolour, |ui| {
+                ui.heading(&who);
+                ui.add_space(4.);
+                let r = ui.add(TextEdit::singleline(&mut self.hex).desired_width(76.).font(TextStyle::Monospace).margin(vec2(10., 7.)));
+                if r.changed() { if let Some(c) = parse_hex(&self.hex) { let t = self.hex.clone(); self.set_colour(c); self.hex = t; } }
+                if r.lost_focus() { self.hex = hex(self.colour()); }
+                if ui.button("Random").clicked() { self.set_colour(random_colour()); }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| toggle(ui, &mut self.cfg.recolour, "Recolour"));
+        });
         ui.add_enabled_ui(self.cfg.recolour, |ui| {
-            let who = match &self.slot { Slot::All => "all heroes".to_string(), Slot::One(i) => self.heroes.iter().find(|h| &h.id == i).map_or(i.clone(), |h| h.name.clone()) };
+            ui.add_space(2.);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(236.);
-                    ui.label(RichText::new(format!("Colour for {who}")).color(MUTED));
+                    ui.set_width(picker_width(ui));
                     let c = self.colour();
-                    if let Some(c) = picker(ui, c, &mut self.hue) { self.set_colour(c); }
+                    if let Some(c) = picker(ui, c, &mut self.hue[0]) { self.set_colour(c); }
                 });
-                ui.add_space(12.);
+                ui.add_space(14.);
                 ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        let r = ui.add(TextEdit::singleline(&mut self.hex).desired_width(92.).font(TextStyle::Monospace).margin(vec2(8., 7.)));
-                        if r.changed() { if let Some(c) = parse_hex(&self.hex) { let t = self.hex.clone(); self.set_colour(c); self.hex = t; } }
-                        if r.lost_focus() { self.hex = hex(self.colour()); }
-                        if ui.button("Random").clicked() { self.set_colour(random_colour()); }
-                    });
-                    Grid::new("sw").spacing(vec2(6., 6.)).show(ui, |ui| for (i, c) in SWATCHES.iter().enumerate() { if swatch(ui, *c, self.colour() == *c, &hex(*c)).clicked() { self.set_colour(*c); } if i % 8 == 7 { ui.end_row(); } });
-                    ui.add_space(4.);
+                    let c = self.colour();
+                    if let Some(c) = swatches(ui, c, &SWATCHES) { self.set_colour(c); }
+                    ui.add_space(6.);
                     ui.label(RichText::new("Your saved colours").color(MUTED));
                     let mut del = None;
-                    ScrollArea::vertical().id_salt("pre").max_height(76.).show(ui, |ui| ui.horizontal_wrapped(|ui| {
+                    ScrollArea::vertical().id_salt("pre").max_height(72.).show(ui, |ui| ui.horizontal_wrapped(|ui| {
                         if self.cfg.presets.is_empty() { ui.label(RichText::new("None yet. Name the current colour below to keep it.").small().color(MUTED)); }
                         for (i, (n, c)) in self.cfg.presets.clone().into_iter().enumerate() {
-                            let r = ui.add(Button::new(format!("     {n}"))).on_hover_text("Click to use, right-click to delete");
-                            ui.painter().circle(r.rect.left_center() + vec2(16., 0.), 6., c32(c), Stroke::new(1.0_f32, LINE));
+                            let r = ui.add(Button::new(format!("     {n}")).fill(CHIP)).on_hover_text("Click to use, right-click to delete");
+                            droplet(ui.painter(), r.rect.left_center() + vec2(17., 0.), 17., c32(c), true);
                             if r.clicked() { self.set_colour(c); }
                             if r.secondary_clicked() { del = Some(i); }
                         }
@@ -201,10 +217,9 @@ impl App {
                     });
                 });
             });
-            ui.add_space(6.);
-            ui.separator();
+            ui.add_space(10.);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Pick a hero to give it its own colour").color(MUTED));
+                ui.label(RichText::new("Give a hero its own colour").family(bold()));
                 let clear = !self.cfg.heroes.is_empty();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.add_enabled(clear, Button::new("Reset all").small()).clicked() { self.cfg.heroes.clear(); self.select(Slot::All); }
@@ -212,10 +227,10 @@ impl App {
                 });
             });
             let w = ui.available_width();
-            let cols = (w / 150.).floor().max(2.) as usize;
-            let cw = (w - 8. * (cols - 1) as f32 - 10.) / cols as f32;
+            let cols = (w / 180.).floor().max(3.) as usize;
+            let cw = (w - 7. * (cols - 1) as f32 - 10.) / cols as f32;
             let mut pick = None;
-            ScrollArea::vertical().id_salt("heroes").auto_shrink(false).show(ui, |ui| Grid::new("hg").spacing(vec2(8., 6.)).show(ui, |ui| {
+            ScrollArea::vertical().id_salt("heroes").auto_shrink(false).show(ui, |ui| Grid::new("hg").spacing(vec2(7., 7.)).show(ui, |ui| {
                 if hero_chip(ui, cw, "All heroes", self.cfg.colour, true, self.slot == Slot::All) { pick = Some(Slot::All); }
                 for (i, h) in self.heroes.iter().enumerate() {
                     if (i + 1) % cols == 0 { ui.end_row(); }
@@ -232,12 +247,108 @@ impl App {
         ui.label(RichText::new("Replaces walls, floors and props with one smooth colour and hides decals.").color(MUTED));
         let w = ((ui.available_width() - 24.) / 4.).floor();
         ui.horizontal_wrapped(|ui| for t in MapTheme::ALL { if theme_card(ui, w, t.name(), t.colour(self.cfg.map_custom), self.cfg.sky_colour(), self.cfg.map == t) { self.cfg.map = t; } });
-        if self.cfg.map == MapTheme::Custom { picker_row(ui, "Map colour", &mut self.cfg.map_custom); }
-        ui.add_space(14.);
+        if self.cfg.map == MapTheme::Custom { ui.push_id("map", |ui| paint_box(ui, &mut self.cfg.map_custom, &mut self.hue[1])); }
+        ui.add_space(12.);
         ui.heading("Sky");
         ui.label(RichText::new("One flat colour. Clouds and distant scenery take the sky colour or disappear.").color(MUTED));
-        ui.horizontal(|ui| for (s, n) in [(Sky::Game, "Game default"), (Sky::PitchBlack, "Pitch black"), (Sky::Custom, "Custom")] { if choice(ui, n, self.cfg.sky == s) { self.cfg.sky = s; } });
-        if self.cfg.sky == Sky::Custom { picker_row(ui, "Sky colour", &mut self.cfg.sky_custom); }
+        let map = self.cfg.map.colour(self.cfg.map_custom);
+        ui.horizontal(|ui| for (s, n, c) in [(Sky::Game, "Game default", None), (Sky::PitchBlack, "Pitch black", Some([0; 3])), (Sky::Custom, "Custom", Some(self.cfg.sky_custom))] { if theme_card(ui, w, n, map, c, self.cfg.sky == s) { self.cfg.sky = s; } });
+        if self.cfg.sky == Sky::Custom { ui.push_id("sky", |ui| paint_box(ui, &mut self.cfg.sky_custom, &mut self.hue[2])); }
+        ui.add_space(12.);
+        ui.horizontal(|ui| {
+            ui.heading("Texture detail");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.add_enabled_ui(self.cfg.detail != Detail::Game, |ui| toggle(ui, &mut self.cfg.detail_heroes, "Heroes too")));
+        });
+        ui.label(RichText::new("Smaller textures use less graphics memory. Gains vary by PC.").color(MUTED));
+        let w = ((ui.available_width() - 32.) / 5.).floor();
+        ui.horizontal(|ui| for d in Detail::ALL { if detail_card(ui, w, d, self.cfg.detail == d) { self.cfg.detail = d; } });
+        ui.label(RichText::new(match self.cfg.detail {
+            Detail::Game => "Textures stay as the game made them.",
+            Detail::Light => "Close to the original. With heroes too, the pack can reach 1.8 GB.",
+            Detail::Medium => "A little blurry up close. With heroes too, the pack can reach 600 MB.",
+            Detail::Potato => "Clearly blurry up close. With heroes too, the pack can reach 200 MB.",
+            Detail::Flat => "Walls and floors become soft plain colours. Signs, fences and heroes keep a blurry picture.",
+        }).color(MUTED));
+    }
+
+    fn aim_tab(&mut self, ui: &mut Ui) {
+        self.paste(ui);
+        let (height, unit) = screen(ui);
+        let c = &mut self.cfg.crosshair;
+        let w = ui.available_width();
+        ui.horizontal_top(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2((w * 0.39).floor(), 178.), Sense::hover());
+            let p = ui.painter_at(r);
+            scene::gradient(&p, r, &[(0., Color32::from_rgb(58, 54, 68)), (1., Color32::from_rgb(38, 47, 56))]);
+            round_off(ui, r, 9.);
+            let reach = c.parts(height).iter().filter(|q| q.opacity > 0.).fold(0f32, |m, q| m.max(q.centre[0].abs() + q.size[0] * 0.5)) * unit;
+            if reach > 0. {
+                // Whole steps keep the edges sharp. Only very large pasted ones need shrinking.
+                let fit = 78. / reach;
+                let zoom = if fit < 1. { fit } else { fit.floor().min(6.) };
+                scene::crosshair(&p, r.center(), c, height, unit * zoom);
+                if zoom > 1. { p.text(r.left_bottom() + vec2(11., -13.), Align2::LEFT_CENTER, format!("{zoom}× size"), FontId::proportional(13.), MUTED); }
+            } else { p.text(r.center(), Align2::CENTER_CENTER, "Everything is hidden", FontId::proportional(14.), MUTED); }
+            ui.add_space(6.);
+            let cw = ((ui.available_width() - 16.) / 3.).floor();
+            Grid::new("starters").spacing(vec2(8., 8.)).show(ui, |ui| for (i, (n, make)) in Crosshair::STARTERS.into_iter().enumerate() {
+                let s = make(c.colour);
+                if starter_card(ui, cw, n, &s, height, *c == s) { *c = s; }
+                if i % 3 == 2 { ui.end_row(); }
+            });
+        });
+        ui.add_space(2.);
+        ui.horizontal(|ui| {
+            if let Some(n) = swatches(ui, c.colour, &SWATCHES[..8]) { c.set_colour(n); }
+            ui.add_space(6.);
+            let id = Id::new("aim_hex");
+            if !ui.memory(|m| m.has_focus(id)) { self.aim_hex = hex(c.colour); }
+            if ui.add(TextEdit::singleline(&mut self.aim_hex).id(id).desired_width(76.).font(TextStyle::Monospace).margin(vec2(10., 7.))).changed() { if let Some(n) = parse_hex(&self.aim_hex) { c.set_colour(n); } }
+        });
+        if c.pip_opacity > 0. || c.dot_opacity > 0. { self.edge = c.outline_opacity(); }
+        let edge = self.edge;
+        ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = 26.;
+            ui.spacing_mut().item_spacing.y = 5.;
+            ui.columns(2, |ui| {
+                ui[0].heading("Lines");
+                slide(&mut ui[0], "Length", &mut c.pip_height, 1..=40);
+                slide(&mut ui[0], "Thickness", &mut c.pip_width, 1..=12);
+                slide(&mut ui[0], "Gap", &mut c.pip_gap, -14..=30);
+                if let Some(o) = slide_opacity(&mut ui[0], c.pip_opacity) { c.set_lines(o, edge); }
+                ui[1].heading("Dot");
+                slide(&mut ui[1], "Size", &mut c.dot_size, 1..=30);
+                if let Some(o) = slide_opacity(&mut ui[1], c.dot_opacity) { c.set_dot(o, edge); }
+                ui[1].heading("Outline");
+                if let Some(o) = ui[1].push_id("edge", |ui| slide_opacity(ui, c.outline_opacity())).inner { c.set_outline(o); }
+            });
+        });
+        ui.add_space(2.);
+        ui.horizontal(|ui| {
+            let mut spread = !c.pip_gap_static;
+            if toggle(ui, &mut spread, "Spread when firing").changed() { c.pip_gap_static = !spread; }
+            ui.add_space(10.);
+            toggle(ui, &mut c.themed, "Keep heroes' special crosshairs");
+        });
+        ui.add_space(2.);
+        let code = c.encode();
+        ui.horizontal(|ui| {
+            if ui.add(wide("Copy code", 17., INK, PAINT, vec2(210., 46.))).clicked() { ui.ctx().copy_text(code); self.say("Crosshair code copied. Now paste it in Deadlock.", TEXT); }
+            if ui.add(wide("Paste a code", 15., TEXT, RAISED, vec2(128., 46.))).clicked() { ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste); self.pasting = 4; }
+        });
+        ui.label(RichText::new("In Deadlock: Settings, Game, Reticle, then “Paste & apply code”. The Apply button here doesn't change your crosshair.").small().color(MUTED));
+    }
+    /// Takes a code from the clipboard, whether from the button or Ctrl+V. The button's text arrives a few frames later, or never if there is none.
+    fn paste(&mut self, ui: &Ui) {
+        // Ctrl+V while typing in a box belongs to that box.
+        if self.pasting == 0 && ui.ctx().wants_keyboard_input() { return; }
+        let text = ui.input(|i| i.events.iter().find_map(|e| if let Event::Paste(t) = e { Some(t.clone()) } else { None }));
+        let asked = self.pasting;
+        self.pasting = asked.saturating_sub(1);
+        if self.pasting > 0 { ui.ctx().request_repaint(); }
+        if text.is_none() && asked != 1 { return; }
+        self.pasting = 0;
+        match Crosshair::decode(&text.unwrap_or_default()) { Ok(c) => { self.cfg.crosshair = c; self.say("Crosshair loaded from the code.", TEXT) } Err(e) => self.say(e, WARN) }
     }
 
     fn sound_tab(&mut self, ui: &mut Ui) {
@@ -265,6 +376,7 @@ impl App {
             ("Heroes", if !c.recolour { "Game default".into() } else if own == 0 { format!("{} for everyone", hex(c.colour)) } else { format!("{}, {own} with their own colour", hex(c.colour)) }),
             ("Map", if c.map == MapTheme::Custom { hex(c.map_custom) } else { c.map.name().into() }),
             ("Sky", match c.sky { Sky::Game => "Game default".into(), Sky::PitchBlack => "Pitch black".into(), Sky::Custom => hex(c.sky_custom) }),
+            ("Texture detail", format!("{}{}", c.detail.name(), if c.detail != Detail::Game && c.detail_heroes { ", heroes too" } else { "" })),
             ("Guns", if c.gun >= 0.995 { "Unchanged".into() } else if c.gun < 0.005 { "Silent".into() } else { format!("{:.0}%", c.gun * 100.) }),
             ("Headshot", file(&c.head)), ("Body shot", file(&c.body)), ("Killing blow", file(&c.kill)),
             ("Installed as", self.installed.as_ref().map_or("Not installed".into(), |p| p.file_name().unwrap_or_default().to_string_lossy().into_owned())),
@@ -295,37 +407,126 @@ impl App {
     }
 
     fn stage(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("Aimlock").font(FontId::new(30., head())));
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 330.), Sense::hover());
-        let hero = if self.cfg.recolour { c32(self.colour()) } else { Color32::from_rgb(142, 112, 92) };
-        scene(&ui.painter_at(r), r, self.cfg.map.colour(self.cfg.map_custom).map(c32), self.cfg.sky_colour().map(c32), Some(hero));
-        ui.painter().rect_stroke(r, 6., Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-        ui.label(RichText::new("Sketch of your colours, not a game screenshot").small().color(MUTED));
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        let r = ui.max_rect();
+        let k = 1. - (-14. * ui.input(|i| i.stable_dt).min(0.05)).exp();
+        let hero = if self.cfg.recolour { self.colour() } else { PLAIN };
+        if self.look.ease(self.cfg.map.colour(self.cfg.map_custom), self.cfg.sky_colour(), hero, k) { ui.ctx().request_repaint(); }
+        let p = ui.painter_at(r);
+        let chest = scene::stage(&p, r, &self.look, 156.);
+        let (height, unit) = screen(ui);
+        if self.tab == Tab::Aim || self.cfg.crosshair != Crosshair::default() { scene::crosshair(&p, chest.round(), &self.cfg.crosshair, height, unit); }
+        // Darkened top and bottom keep the text readable over any map or sky colour.
+        scene::gradient(&p, r.with_max_y(r.top() + 130.), &[(0., INK.gamma_multiply(0.92)), (0.55, INK.gamma_multiply(0.7)), (1., Color32::TRANSPARENT)]);
+        scene::gradient(&p, r.with_min_y(r.bottom() - 200.), &[(0., Color32::TRANSPARENT), (0.45, INK.gamma_multiply(0.9)), (0.7, INK), (1., INK)]);
+        droplet(&p, r.min + vec2(37., 38.), 32., PAINT, true);
+        p.text(r.min + vec2(60., 38.), Align2::LEFT_CENTER, "Aimlock", FontId::new(31., head()), TEXT);
+        p.text(r.min + vec2(23., 70.), Align2::LEFT_CENTER, "Sketch of your colours, not a game screenshot", FontId::proportional(13.), MUTED);
+        ui.allocate_new_ui(UiBuilder::new().max_rect(r.shrink(22.)).layout(Layout::bottom_up(Align::Min)), |ui| {
             let ready = self.game.is_some() && self.busy.is_none();
-            let w = ui.available_width();
-            if ui.add_enabled(self.game.is_some(), wide("Start Deadlock", 15., TEXT, RAISED, vec2(w, 38.))).clicked() { steam::launch("steam://rungameid/1422450"); }
-            let same = self.applied.as_ref() == Some(&self.cfg) && self.installed.is_some();
+            let w = ui.available_width() - 8.;
+            let same = self.applied.as_ref().is_some_and(|a| a.same_pack(&self.cfg)) && self.installed.is_some();
             let label = if same { "Applied" } else if self.installed.is_some() { "Apply changes" } else { "Apply" };
             let on = ready && !same && !self.cfg.is_empty();
-            if ui.add_enabled(on, wide(label, 18., INK, PAINT, vec2(w, 48.))).clicked() { self.make(None); }
+            // A bottom-up layout reserves this height for the row, so taller buttons would run off the window.
+            ui.spacing_mut().interact_size.y = 52.;
+            ui.horizontal(|ui| {
+                if ui.add_enabled(on, wide(label, 19., INK, PAINT, vec2(w * 0.6, 52.))).clicked() { self.make(None); }
+                if ui.add_enabled(self.game.is_some(), wide("Start Deadlock", 15., TEXT, RAISED, vec2(w * 0.4, 52.))).clicked() { steam::launch("steam://rungameid/1422450"); }
+            });
+            ui.add_space(4.);
             if let Some((f, s)) = &self.busy { ui.add(ProgressBar::new(*f).desired_height(6.).fill(PAINT)); ui.label(RichText::new(s).color(MUTED)); }
             else { ui.add(Label::new(RichText::new(&self.note.0).color(self.note.1)).wrap()); }
         });
     }
 }
 
-/// Full-width button with centred text whatever the surrounding layout.
+/// The monitor's height in pixels, and how many points 1/1080 of it takes, so the crosshair on the sketch is as large as in the game.
+fn screen(ui: &Ui) -> (f32, f32) {
+    let h = ui.input(|i| i.viewport().monitor_size).map_or(1080., |s| s.y);
+    ((h * ui.ctx().pixels_per_point()).round(), h / 1080.)
+}
+/// One labelled slider. Pasted values outside the range stay until they're moved.
+fn slide_row(ui: &mut Ui, n: &str, s: Slider) -> bool {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(68., 26.), Sense::hover());
+        ui.painter().text(r.left_center(), Align2::LEFT_CENTER, n, FontId::proportional(15.), MUTED);
+        ui.spacing_mut().button_padding = vec2(5., 3.);
+        ui.spacing_mut().slider_width = (ui.available_width() - 62.).max(60.);
+        ui.add(s.clamping(SliderClamping::Edits)).changed()
+    }).inner
+}
+fn slide(ui: &mut Ui, n: &str, v: &mut i32, range: std::ops::RangeInclusive<i32>) { slide_row(ui, n, Slider::new(v, range)); }
+fn slide_opacity(ui: &mut Ui, o: f32) -> Option<f32> {
+    let mut p = o * 100.;
+    slide_row(ui, "Opacity", Slider::new(&mut p, 0.0..=100.).step_by(1.).fixed_decimals(0).suffix("%")).then_some(p / 100.)
+}
+fn starter_card(ui: &mut Ui, w: f32, n: &str, c: &Crosshair, height: f32, on: bool) -> bool {
+    let (r, s) = ui.allocate_exact_size(vec2(w, 85.), Sense::click());
+    let p = ui.painter_at(r);
+    p.rect_filled(r, 8., if s.hovered() { RAISED } else { CHIP });
+    if on || s.has_focus() { p.rect_stroke(r, 8., Stroke::new(2.0_f32, if on { PAINT } else { TEXT }), StrokeKind::Inside); }
+    scene::crosshair(&p, pos2(r.center().x, r.top() + 32.).round(), c, height, 1.);
+    p.text(pos2(r.center().x, r.bottom() - 14.), Align2::CENTER_CENTER, n, FontId::proportional(13.), if on { TEXT } else { MUTED });
+    s.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, n));
+    s.clicked()
+}
+
+/// Large button with centred text whatever the surrounding layout. The main one is two-tone like the logo.
 fn wide(t: &str, size: f32, c: Color32, fill: Color32, dim: Vec2) -> impl Widget + '_ {
     move |ui: &mut Ui| {
         let (r, s) = ui.allocate_exact_size(dim, Sense::click());
         let on = ui.is_enabled();
-        ui.painter().rect_filled(r, 6., if !on { RAISED } else if s.is_pointer_button_down_on() { shade(fill, 0.85) } else if s.hovered() { shade(fill, 1.15) } else { fill });
-        if s.has_focus() { ui.painter().rect_stroke(r, 6., Stroke::new(2.0_f32, TEXT), StrokeKind::Inside); }
+        let fill = if !on { RAISED } else if s.is_pointer_button_down_on() { shade(fill, 0.85) } else if s.hovered() { shade(fill, 1.15) } else { fill };
+        ui.painter().rect_filled(r, 9., fill);
+        if on && c == INK { ui.painter().rect_filled(r.with_min_x(r.center().x), CornerRadius { ne: 9, se: 9, ..CornerRadius::ZERO }, shade(fill, 0.89)); }
+        if s.has_focus() { ui.painter().rect_stroke(r, 9., Stroke::new(2.0_f32, TEXT), StrokeKind::Inside); }
         ui.painter().text(r.center(), Align2::CENTER_CENTER, t, FontId::new(size, bold()), if on { c } else { MUTED });
         s.widget_info(|| WidgetInfo::labeled(WidgetType::Button, on, t));
         s
     }
+}
+/// The logo's paint drop, lit from the left. Hollow means the colour is shared.
+fn droplet(p: &Painter, c: Pos2, h: f32, col: Color32, solid: bool) {
+    let r = h * 0.31;
+    let (tip, mid) = (c - vec2(0., h * 0.5), c + vec2(0., h * 0.5 - r));
+    let arc = |side: f32| (0..=10).map(move |i| { let a = 0.466 - i as f32 / 10. * (0.466 + std::f32::consts::FRAC_PI_2); mid + r * vec2(side * a.cos(), -a.sin()) });
+    let all: Vec<Pos2> = std::iter::once(tip).chain(arc(1.)).chain(arc(-1.).rev().skip(1)).collect();
+    if !solid { p.add(Shape::closed_line(all, Stroke::new(1.6_f32, col))); return; }
+    p.add(Shape::convex_polygon(all, col, Stroke::NONE));
+    p.add(Shape::convex_polygon(std::iter::once(tip).chain(arc(1.)).collect(), shade(col, 0.72), Stroke::NONE));
+}
+fn tab_button(ui: &mut Ui, n: &str, on: bool) -> bool {
+    let g = ui.painter().layout_no_wrap(n.into(), FontId::new(16., bold()), Color32::PLACEHOLDER);
+    let (r, s) = ui.allocate_exact_size(g.size() + vec2(20., 14.), Sense::click());
+    if on || s.hovered() { ui.painter().rect_filled(r, 7., if on { TEXT } else { RAISED }); }
+    if s.has_focus() { ui.painter().rect_stroke(r, 7., Stroke::new(2.0_f32, PAINT), StrokeKind::Inside); }
+    ui.painter().galley(r.min + vec2(10., 7.), g, if on { INK } else if s.hovered() { TEXT } else { MUTED });
+    s.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, n));
+    s.clicked()
+}
+fn toggle(ui: &mut Ui, on: &mut bool, n: &str) -> Response {
+    let g = ui.painter().layout_no_wrap(n.into(), FontId::proportional(14.), TEXT);
+    let (r, mut s) = ui.allocate_exact_size(vec2(44. + g.size().x, 28.), Sense::click());
+    if s.clicked() { *on = !*on; s.mark_changed(); }
+    let t = ui.ctx().animate_bool(s.id, *on);
+    let b = Rect::from_center_size(r.left_center() + vec2(18., 0.), vec2(36., 20.));
+    ui.painter().rect_filled(b, 10., RAISED.lerp_to_gamma(PAINT, t));
+    if s.hovered() || s.has_focus() { ui.painter().rect_stroke(b, 10., Stroke::new(1.5_f32, TEXT), StrokeKind::Outside); }
+    ui.painter().circle_filled(pos2(b.left() + 10. + 16. * t, b.center().y), 7., MUTED.lerp_to_gamma(INK, t));
+    ui.painter().galley(r.left_center() + vec2(44., -g.size().y * 0.5), g, TEXT);
+    let v = *on;
+    s.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, v, n));
+    s
+}
+/// What's left beside two rows of eight swatches.
+fn picker_width(ui: &Ui) -> f32 { (ui.available_width() - 302.).clamp(170., 300.) }
+fn paint_box(ui: &mut Ui, c: &mut Rgb, hue: &mut f32) {
+    ui.add_space(4.);
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| { ui.set_width(picker_width(ui)); if let Some(n) = picker(ui, *c, hue) { *c = n; } });
+        ui.add_space(14.);
+        ui.vertical(|ui| { if let Some(n) = swatches(ui, *c, &SWATCHES) { *c = n; } ui.add_space(4.); ui.label(RichText::new(hex(*c)).monospace().color(MUTED)); });
+    });
 }
 /// Saturation/brightness field with a hue strip. `hue` is remembered so greys and black don't lose it.
 fn picker(ui: &mut Ui, c: Rgb, hue: &mut f32) -> Option<Rgb> {
@@ -333,8 +534,8 @@ fn picker(ui: &mut Ui, c: Rgb, hue: &mut f32) -> Option<Rgb> {
     if h.s > 0.01 && h.v > 0.01 { *hue = h.h; } else { h.h = *hue; }
     let col = |h: f32, s: f32, v: f32| { let x = ecolor::Hsva::new(h, s, v, 1.).to_srgb(); Color32::from_rgb(x[0], x[1], x[2]) };
     let w = ui.available_width();
-    let (r, f) = ui.allocate_exact_size(vec2(w, 132.), Sense::click_and_drag());
-    let (b, g) = ui.allocate_exact_size(vec2(w, 20.), Sense::click_and_drag());
+    let (r, f) = ui.allocate_exact_size(vec2(w, 146.), Sense::click_and_drag());
+    let (b, g) = ui.allocate_exact_size(vec2(w, 18.), Sense::click_and_drag());
     let mut old = h;
     if let Some(p) = f.interact_pointer_pos() { old.s = ((p.x - r.left()) / r.width()).clamp(0., 1.); old.v = 1. - ((p.y - r.top()) / r.height()).clamp(0., 1.); }
     if let Some(p) = g.interact_pointer_pos() { old.h = ((p.x - b.left()) / b.width()).clamp(0., 0.999); *hue = old.h; }
@@ -348,43 +549,62 @@ fn picker(ui: &mut Ui, c: Rgb, hue: &mut f32) -> Option<Rgb> {
     };
     ui.painter().add(mesh(r, 20, 20, &|u, v| col(h.h, u, 1. - v)));
     ui.painter().add(mesh(b, 36, 1, &|u, _| col(u.min(0.999), 1., 1.)));
+    for q in [r, b] { round_off(ui, q, 7.); }
     let p = pos2(r.left() + h.s * r.width(), r.bottom() - h.v * r.height()).clamp(r.min + vec2(7., 7.), r.max - vec2(7., 7.));
     ui.painter().circle(p, 7., col(h.h, h.s, h.v), Stroke::new(2.0_f32, if h.v > 0.6 && h.s < 0.6 { INK } else { TEXT }));
     let x = (b.left() + h.h * b.width()).clamp(b.left() + 3., b.right() - 3.);
     ui.painter().rect(Rect::from_center_size(pos2(x, b.center().y), vec2(6., 24.)), 2., col(h.h, 1., 1.), Stroke::new(2.0_f32, TEXT), StrokeKind::Outside);
     changed.then(|| { let c = h.to_srgb(); [c[0], c[1], c[2]] })
 }
-fn swatch(ui: &mut Ui, c: Rgb, on: bool, tip: &str) -> Response {
-    let (r, s) = ui.allocate_exact_size(vec2(30., 30.), Sense::click());
-    ui.painter().rect_filled(r, 4., c32(c));
-    ui.painter().rect_stroke(r, 4., if on { Stroke::new(2.5_f32, TEXT) } else { Stroke::new(1.0_f32, if s.hovered() || s.has_focus() { TEXT } else { LINE }) }, StrokeKind::Inside);
-    s.on_hover_text(tip)
+/// Meshes have square corners, so cover them with the panel colour.
+fn round_off(ui: &Ui, r: Rect, radius: f32) { ui.painter().rect_stroke(r, radius, Stroke::new(radius * 0.5, PANEL), StrokeKind::Outside); }
+fn swatches(ui: &mut Ui, now: Rgb, all: &[Rgb]) -> Option<Rgb> {
+    let mut pick = None;
+    Grid::new("sw").spacing(vec2(8., 8.)).min_col_width(27.).min_row_height(27.).show(ui, |ui| for (i, c) in all.iter().enumerate() {
+        let (r, s) = ui.allocate_exact_size(vec2(27., 27.), Sense::click());
+        ui.painter().rect_filled(r, 7., c32(*c));
+        ui.painter().rect_filled(r.with_min_x(r.center().x), CornerRadius { ne: 7, se: 7, ..CornerRadius::ZERO }, shade(c32(*c), 0.72));
+        if now == *c { ui.painter().rect_stroke(r.expand(2.), 9., Stroke::new(2.0_f32, TEXT), StrokeKind::Outside); }
+        else { ui.painter().rect_stroke(r, 7., Stroke::new(1.0_f32, if s.hovered() || s.has_focus() { TEXT } else { LINE }), StrokeKind::Inside); }
+        if s.on_hover_text(hex(*c)).clicked() { pick = Some(*c); }
+        if i % 8 == 7 { ui.end_row(); }
+    });
+    pick
 }
 fn hero_chip(ui: &mut Ui, w: f32, name: &str, c: Rgb, own: bool, on: bool) -> bool {
-    let (r, s) = ui.allocate_exact_size(vec2(w, 34.), Sense::click());
+    let (r, s) = ui.allocate_exact_size(vec2(w, 36.), Sense::click());
     let p = ui.painter_at(r);
-    p.rect_filled(r, 5., if on { shade(RAISED, 1.35) } else if s.hovered() { RAISED } else { PANEL });
-    if on || s.has_focus() { p.rect_stroke(r, 5., Stroke::new(1.5_f32, if on { PAINT } else { TEXT }), StrokeKind::Inside); }
-    let d = r.left_center() + vec2(17., 0.);
-    if own { p.circle_filled(d, 7.5, c32(c)); p.circle_stroke(d, 7.5, Stroke::new(1.0_f32, LINE)); } else { p.circle_stroke(d, 6.5, Stroke::new(2.0_f32, c32(c))); }
-    p.text(r.left_center() + vec2(33., 0.), Align2::LEFT_CENTER, name, FontId::proportional(14.), if own || on { TEXT } else { MUTED });
+    p.rect_filled(r, 7., if on { shade(RAISED, 1.3) } else if s.hovered() { RAISED } else { CHIP });
+    if on || s.has_focus() { p.rect_stroke(r, 7., Stroke::new(2.0_f32, if on { PAINT } else { TEXT }), StrokeKind::Inside); }
+    droplet(&p, r.left_center() + vec2(19., 0.), 18., c32(c), own);
+    p.text(r.left_center() + vec2(37., 0.), Align2::LEFT_CENTER, name, FontId::new(14., if on { bold() } else { FontFamily::Proportional }), if own || on { TEXT } else { MUTED });
     s.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, name));
     s.clicked()
 }
-fn choice(ui: &mut Ui, n: &str, on: bool) -> bool { ui.add(Button::new(n).stroke(Stroke::new(1.5_f32, if on { PAINT } else { Color32::TRANSPARENT }))).clicked() }
-fn picker_row(ui: &mut Ui, n: &str, c: &mut Rgb) { ui.horizontal(|ui| { ui.spacing_mut().interact_size.x = 64.; ui.color_edit_button_srgb(c); ui.label(n); ui.label(RichText::new(hex(*c)).monospace().color(MUTED)); }); }
 fn theme_card(ui: &mut Ui, w: f32, n: &str, c: Option<Rgb>, sky: Option<Rgb>, on: bool) -> bool {
     let (r, s) = ui.allocate_exact_size(vec2(w, 112.), Sense::click());
     let mut pic = r; pic.set_bottom(r.bottom() - 28.);
-    scene(&ui.painter_at(pic), pic, c.map(c32), sky.map(c32), None);
+    scene::card(&ui.painter_at(pic), pic, &Look::new(c, sky, PLAIN));
+    round_off(ui, pic, 8.);
     ui.painter().text(pos2(r.left() + 2., r.bottom() - 13.), Align2::LEFT_CENTER, n, FontId::new(14., if on { bold() } else { FontFamily::Proportional }), if on { TEXT } else { MUTED });
-    ui.painter().rect_stroke(pic, 5., if on { Stroke::new(2.5_f32, PAINT) } else { Stroke::new(1.0_f32, if s.hovered() || s.has_focus() { TEXT } else { LINE }) }, StrokeKind::Inside);
+    ui.painter().rect_stroke(pic, 8., if on { Stroke::new(2.5_f32, PAINT) } else { Stroke::new(1.0_f32, if s.hovered() || s.has_focus() { TEXT } else { LINE }) }, StrokeKind::Inside);
     s.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, n));
     s.clicked()
 }
+fn detail_card(ui: &mut Ui, w: f32, d: Detail, on: bool) -> bool {
+    let (r, s) = ui.allocate_exact_size(vec2(w, 84.), Sense::click());
+    let mut pic = r; pic.set_bottom(r.bottom() - 28.);
+    scene::bricks(&ui.painter_at(pic), pic, match d { Detail::Game => 1., Detail::Light => 2., Detail::Medium => 4., Detail::Potato => 8., Detail::Flat => 64. });
+    round_off(ui, pic, 8.);
+    ui.painter().text(pos2(r.left() + 2., r.bottom() - 13.), Align2::LEFT_CENTER, d.name(), FontId::new(14., if on { bold() } else { FontFamily::Proportional }), if on { TEXT } else { MUTED });
+    ui.painter().rect_stroke(pic, 8., if on { Stroke::new(2.5_f32, PAINT) } else { Stroke::new(1.0_f32, if s.hovered() || s.has_focus() { TEXT } else { LINE }) }, StrokeKind::Inside);
+    s.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, d.name()));
+    s.clicked()
+}
+
 fn hit_row(ui: &mut Ui, n: &str, h: &mut Hit) -> bool {
     let mut play = false;
-    Frame::new().fill(PANEL).corner_radius(6.).inner_margin(12.).show(ui, |ui| {
+    Frame::new().fill(CHIP).corner_radius(9.).inner_margin(12.).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.push_id(n, |ui| {
             let has = !h.path.is_empty();
@@ -400,81 +620,31 @@ fn hit_row(ui: &mut Ui, n: &str, h: &mut Hit) -> bool {
                 });
             });
             if has { ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = 110.;
+                ui.spacing_mut().slider_width = ((ui.available_width() - 250.) * 0.5).clamp(80., 200.);
                 ui.label(RichText::new("Volume").color(MUTED));
                 let mut v = h.volume * 100.;
                 if ui.add(Slider::new(&mut v, 0.0..=200.).step_by(1.).fixed_decimals(0).suffix("%")).changed() { h.volume = v / 100.; }
                 ui.label(RichText::new("Pitch").color(MUTED));
                 ui.add(Slider::new(&mut h.pitch, -12.0..=12.).step_by(1.).fixed_decimals(0).suffix(" st"));
-                ui.checkbox(&mut h.trim, "Trim silence").on_hover_text("Cuts quiet time at the start so the sound plays right on the hit");
-            }); }
+            });
+            toggle(ui, &mut h.trim, "Trim silence").on_hover_text("Cuts quiet time at the start so the sound plays right on the hit"); }
         });
     });
     play
 }
 
-/// Street sketch showing map, sky and hero colours together.
-fn scene(p: &Painter, r: Rect, map: Option<Color32>, sky: Option<Color32>, hero: Option<Color32>) {
-    let at = |x: f32, y: f32| r.min + vec2(x * r.width(), y * r.height());
-    let poly = |pts: &[(f32, f32)], c: Color32| p.add(Shape::convex_polygon(pts.iter().map(|q| at(q.0, q.1)).collect(), c, Stroke::NONE));
-    let rect = |x: f32, y: f32, x2: f32, y2: f32, c: Color32| { p.rect_filled(Rect::from_min_max(at(x, y), at(x2, y2)), 0., c); };
-    match sky { Some(c) => rect(0., 0., 1., 1., c), None => {
-        for i in 0..24 { let t = i as f32 / 24.; rect(0., t * 0.62, 1., (t + 0.05) * 0.62, Color32::from_rgb((44. + 130. * t) as u8, (48. + 72. * t) as u8, (84. + 10. * t) as u8)); }
-        rect(0.12, 0.2, 0.5, 0.215, Color32::from_rgb(120, 96, 110)); rect(0.42, 0.29, 0.86, 0.305, Color32::from_rgb(150, 108, 104));
-    } }
-    let plain = map.is_none();
-    let (a, b, g) = match map { Some(c) => (c, shade(c, 0.93), shade(c, 0.8)), None => (Color32::from_rgb(126, 74, 58), Color32::from_rgb(104, 92, 84), Color32::from_rgb(70, 66, 68)) };
-    rect(0., 0.6, 1., 1., g);
-    rect(0.4, 0.42, 0.62, 0.62, shade(b, 0.75));
-    poly(&[(0., 0.02), (0.3, 0.26), (0.3, 0.66), (0., 0.86)], shade(a, 0.82));
-    poly(&[(0.3, 0.26), (0.41, 0.26), (0.41, 0.63), (0.3, 0.66)], shade(a, 0.6));
-    poly(&[(1., 0.1), (0.7, 0.32), (0.7, 0.66), (1., 0.84)], shade(b, 0.95));
-    poly(&[(0.7, 0.32), (0.61, 0.32), (0.61, 0.63), (0.7, 0.66)], shade(b, 0.68));
-    poly(&[(0., 0.86), (0.3, 0.66), (0.36, 0.66), (0.1, 1.), (0., 1.)], shade(g, 1.14));
-    poly(&[(1., 0.84), (0.7, 0.66), (0.64, 0.66), (0.9, 1.), (1., 1.)], shade(g, 1.14));
-    if plain {
-        let lit = Color32::from_rgb(240, 190, 110);
-        for i in 0..3 { for j in 0..3 {
-            let (x, y) = (0.03 + i as f32 * 0.09, 0.2 + j as f32 * 0.17 + i as f32 * 0.035 * (1. - j as f32 * 0.7));
-            poly(&[(x, y), (x + 0.045, y + 0.02), (x + 0.045, y + 0.1), (x, y + 0.095)], if (i + j) % 3 == 0 { lit } else { shade(a, 0.45) });
-            let x = 0.96 - i as f32 * 0.09;
-            poly(&[(x, y + 0.05), (x - 0.045, y + 0.065), (x - 0.045, y + 0.13), (x, y + 0.13)], if (i * j) % 3 == 1 { lit } else { shade(b, 0.5) });
-        } }
-        for i in 0..5 { let y = 0.7 + i as f32 * 0.065; rect(0.2 - i as f32 * 0.03, y, 0.8 + i as f32 * 0.03, y + 0.006, shade(g, 0.8)); }
-    } else { for i in 1..4 { let t = i as f32 * 0.075; p.line_segment([at(t, 0.02 + 0.8 * t), at(t, 0.86 - 0.66 * t)], Stroke::new(1.0_f32, shade(a, 0.76))); } }
-    let Some(h) = hero else { return };
-    let d = shade(h, 0.62);
-    p.add(Shape::ellipse_filled(at(0.5, 0.935), vec2(0.17 * r.width(), 0.025 * r.height()), shade(g, 0.55)));
-    // Coat, legs, arms, head and hat: left half lit, right half in shade.
-    poly(&[(0.435, 0.72), (0.49, 0.72), (0.485, 0.93), (0.43, 0.93)], h);
-    poly(&[(0.51, 0.72), (0.565, 0.72), (0.57, 0.93), (0.515, 0.93)], d);
-    poly(&[(0.42, 0.44), (0.5, 0.43), (0.5, 0.8), (0.39, 0.82)], h);
-    poly(&[(0.5, 0.43), (0.58, 0.44), (0.61, 0.82), (0.5, 0.8)], d);
-    poly(&[(0.42, 0.45), (0.385, 0.48), (0.355, 0.66), (0.39, 0.67), (0.425, 0.56)], shade(h, 0.88));
-    poly(&[(0.58, 0.45), (0.615, 0.48), (0.7, 0.57), (0.685, 0.605), (0.575, 0.55)], shade(h, 0.5));
-    poly(&[(0.675, 0.545), (0.79, 0.52), (0.795, 0.55), (0.71, 0.575), (0.7, 0.62), (0.675, 0.62)], shade(h, 0.38));
-    p.add(Shape::ellipse_filled(at(0.5, 0.375), vec2(0.05 * r.width(), 0.058 * r.height()), shade(h, 0.85)));
-    p.add(Shape::ellipse_filled(at(0.5, 0.335), vec2(0.1 * r.width(), 0.014 * r.height()), d));
-    poly(&[(0.445, 0.335), (0.455, 0.255), (0.545, 0.255), (0.555, 0.335)], h);
-    poly(&[(0.5, 0.335), (0.5, 0.255), (0.545, 0.255), (0.555, 0.335)], d);
-}
-
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.pump();
-        SidePanel::left("stage").exact_width(316.).resizable(false).show_separator_line(false).frame(Frame::new().fill(PANEL).inner_margin(18.)).show(ctx, |ui| self.stage(ui));
-        CentralPanel::default().frame(Frame::new().fill(INK).inner_margin(Margin { left: 24, right: 24, top: 14, bottom: 16 })).show(ctx, |ui| {
+        let w = (ctx.screen_rect().width() * 0.435).clamp(400., 640.).round();
+        SidePanel::left("stage").exact_width(w).resizable(false).show_separator_line(false).frame(Frame::new().fill(INK)).show(ctx, |ui| self.stage(ui));
+        CentralPanel::default().frame(Frame::new().fill(PANEL).inner_margin(Margin { left: 24, right: 22, top: 18, bottom: 16 })).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 22.;
-                for (t, n) in [(Tab::Heroes, "Heroes"), (Tab::World, "Map & sky"), (Tab::Sound, "Sound"), (Tab::Pack, "Pack")] {
-                    let on = self.tab == t;
-                    let r = ui.add(Button::new(RichText::new(n).size(16.).color(if on { TEXT } else { MUTED })).frame(false));
-                    if on { ui.painter().hline(r.rect.x_range(), r.rect.bottom() + 5., Stroke::new(3.0_f32, PAINT)); }
-                    if r.clicked() { self.tab = t; }
-                }
+                ui.spacing_mut().item_spacing.x = 4.;
+                for (t, n) in [(Tab::Heroes, "Heroes"), (Tab::World, "Map & sky"), (Tab::Aim, "Crosshair"), (Tab::Sound, "Sound"), (Tab::Pack, "Pack")] { if tab_button(ui, n, self.tab == t) { self.tab = t; } }
             });
-            ui.add_space(6.); ui.separator(); ui.add_space(6.);
-            if self.tab == Tab::Heroes { self.heroes_tab(ui); } else { ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.tab { Tab::World => self.world_tab(ui), Tab::Sound => self.sound_tab(ui), _ => self.pack_tab(ui) }); }
+            ui.add_space(12.);
+            if self.tab == Tab::Heroes { self.heroes_tab(ui); } else { ScrollArea::vertical().id_salt(self.tab as u8).auto_shrink(false).show(ui, |ui| match self.tab { Tab::World => self.world_tab(ui), Tab::Aim => self.aim_tab(ui), Tab::Sound => self.sound_tab(ui), _ => self.pack_tab(ui) }); }
         });
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { if self.dirty_at.is_some() || self.cfg != self.saved { self.store(); } }
