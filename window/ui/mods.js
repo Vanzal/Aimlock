@@ -2,6 +2,8 @@
 'use strict';
 // What `library` last returned, the mod waiting for a second click on Delete, and the name typed for a new profile.
 let lib = null, doomed = '', called = '';
+// Mods with something newer on GameBanana, by pack: the file to get, or 0 if there are several to pick from.
+let fresh = {};
 const isOn = m => m.slot !== null, onIds = () => lib.list.filter(isOn).map(m => m.id);
 // The nearest mod above or below that Aimlock may move. Packs of other programs keep their numbers, so mods trade places around them.
 const beside = (id, by) => { const l = lib.list.filter(m => isOn(m) && !m.owner).map(m => m.id); return l[l.indexOf(id) + by]; };
@@ -20,12 +22,12 @@ function modRow(m) {
   return `<div class="mod">${toggle('', 'modon', on, `${v} ${m.owner ? 'disabled' : ''} aria-label="${esc(m.name)}"`)}
 <div>${m.owner || m.id === 'look' ? `<b>${esc(m.name)}</b>` : `<input type="text" class="name" data-name="${esc(m.id)}" value="${esc(m.name)}" maxlength="120" spellcheck="false" aria-label="Name">`}<small>${about}</small>
 ${m.loses.length ? `<small class="warn">Partly replaced by ${m.loses.map(([id, n]) => `${esc(name(id))} (${files(n)})`).join(', ')}.</small>` : ''}</div>
-${m.owner ? '' : `<div class="b">${on ? `<button class="btn sq" data-do="modup" ${v} ${beside(m.id, -1) ? '' : 'disabled'} aria-label="Move ${esc(m.name)} up" title="Move up">${icon('up')}</button><button class="btn sq" data-do="moddown" ${v} ${beside(m.id, 1) ? '' : 'disabled'} aria-label="Move ${esc(m.name)} down" title="Move down">${icon('down')}</button>` : ''}
+${m.owner ? '' : `<div class="b">${m.id in fresh ? `<button class="btn main" data-do="update" ${v}>Update</button>` : ''}${on ? `<button class="btn sq" data-do="modup" ${v} ${beside(m.id, -1) ? '' : 'disabled'} aria-label="Move ${esc(m.name)} up" title="Move up">${icon('up')}</button><button class="btn sq" data-do="moddown" ${v} ${beside(m.id, 1) ? '' : 'disabled'} aria-label="Move ${esc(m.name)} down" title="Move down">${icon('down')}</button>` : ''}
 <button class="btn ${doomed === m.id ? 'bad' : ''}" data-do="moddelete" ${v}>${doomed === m.id ? 'Really delete?' : 'Delete'}</button></div>`}</div>`;
 }
 const modPages = {
   'Mods library'() {
-    const top = `<div class="row"><h1>Mods library</h1><span class="sp"></span><button class="btn" data-do="plain" ${st.game ? '' : 'disabled'}>Start without mods</button><button class="btn main" data-do="modadd" ${st.game && !st.busy ? '' : 'disabled'}>Add mods…</button></div>`;
+    const top = `<div class="row"><h1>Mods library</h1><span class="sp"></span>${lib?.list.some(m => !m.owner && m.from) ? `<button class="btn" data-do="updates" ${st.busy ? 'disabled' : ''}>Check for updates</button>` : ''}<button class="btn" data-do="plain" ${st.game ? '' : 'disabled'}>Start without mods</button><button class="btn main" data-do="modadd" ${st.game && !st.busy ? '' : 'disabled'}>Add mods…</button></div>`;
     if (!st.game) return `${top}<p class="sub">Your mods appear here once Deadlock is found.</p>`;
     if (!lib) return `${top}<p class="sub">Looking at your mods…</p>`;
     const on = lib.list.filter(isOn), off = lib.list.filter(m => !isOn(m)), theirs = lib.list.filter(m => m.owner === 'Deadlock Mod Manager').length;
@@ -42,6 +44,8 @@ ${off.length ? `<div class="box"><h3>Off</h3>${off.map(modRow).join('')}</div>` 
 };
 const enter = { 'Mods library': () => mods() };
 const shift = (id, by) => { const l = onIds(), i = l.indexOf(id), j = l.indexOf(beside(id, by)); [l[i], l[j]] = [l[j], l[i]]; return mods({ Arrange: l }); };
+// What to do with text typed or picked in the mods pages, by the box's `data-in`.
+const typed = { profile: v => { called = v; render(); } };
 const modActs = {
   plain: () => invoke('start_deadlock', { plain: true }),
   modadd: () => mods({ Add: [] }), modbring: () => mods('BringOver'),

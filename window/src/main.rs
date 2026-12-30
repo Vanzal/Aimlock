@@ -198,6 +198,9 @@ fn choose_game(app: AppHandle, window: WebviewWindow) {
 fn find_game(app: AppHandle) { match steam::detect() { Some(g) => open_game(&app, g), None => say(&app, "Deadlock wasn't found in your Steam libraries.", "warn") } }
 #[tauri::command(async)]
 fn open_addons(app: AppHandle) { let g = state(&app).game.clone(); if let Some(g) = g { steam::launch(&g.join("addons").to_string_lossy()); } }
+/// Opens a mod's page in the browser. It takes the number only, so the page can't open anything else.
+#[tauri::command(async)]
+fn open_page(id: u64, sound: bool) { steam::launch(&format!("https://gamebanana.com/{}/{id}", if sound { "sounds" } else { "mods" })); }
 #[tauri::command(async)]
 fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
     let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
@@ -210,7 +213,7 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 
 /// Something to do to the mods. `Add` without files asks for some.
 #[derive(Deserialize)]
-enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver }
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
 /// Does the job, if there is one, and returns the mods as they are afterwards.
@@ -250,7 +253,7 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
             }
             Ok(if files.len() == 1 { format!("Added {}.", file_name(&files[0])) } else { format!("Added {} mods.", files.len()) })
         }
-        Job::Download { id, file, replace } => mods::download(g, id, file, replace.as_deref(), &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
+        Job::Download { id, file, sound, replace } => mods::download(g, id, file, sound, replace.as_deref(), &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
         Job::Delete(id) => mods::delete(g, &id).map(|_| "Mod deleted.".into()),
         Job::Rename(id, name) => mods::rename(g, &id, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
@@ -281,13 +284,13 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, start_deadlock, library, choose_sound, play, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, choose_sound, play, minimise, maximise, close])
         .setup(|app| {
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))
                 .enable_clipboard_access().general_autofill_enabled(false)
-                // Aimlock stays offline, so the browser inside it isn't allowed to look anything up either. The first switch is Tauri's own default.
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --host-resolver-rules=\"MAP * ~NOTFOUND\"");
+                // GameBanana is the only place the pages may reach. The browser inside can't look up anything else, not even for itself. The first switch is Tauri's own default.
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE gamebanana.com, EXCLUDE images.gamebanana.com, EXCLUDE files.gamebanana.com\"");
             if let Some(d) = std::env::var_os("LOCALAPPDATA") { w = w.data_directory(Path::new(&d).join("Aimlock")); }
             if let Err(e) = w.build() { failed(e.to_string()); }
             let app = app.handle().clone();

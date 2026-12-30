@@ -4,7 +4,7 @@ Instructions for coding agents working on Aimlock. People should start with [CON
 
 ## What this is
 
-Aimlock is an offline Windows app (Rust, with an egui window and a Tauri one that will replace it) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
+Aimlock is a Windows app (Rust, with an egui window and a Tauri one that will replace it) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
 
 It is a cosmetic mod tool. It never reads or writes game memory, injects code, automates input or shows hidden information. Don't add features that do.
 
@@ -15,7 +15,7 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 3. **Always build from the installed game.** Don't embed game files, or cache them between runs. A Deadlock update must only require applying again.
 4. **Never commit game files, built packs or user sounds.** `.gitignore` covers `*.vpk` and `*.exe`, but check `git status` for extracted `*_c` files.
 5. **Write files atomically:** a temporary file, then a rename. A failed write must leave the old file intact.
-6. **Stay offline.** No network requests, telemetry or update checks.
+6. **Go online only when the user asks.** The Store, Hero skins and "Check for updates" talk to GameBanana, and nothing else may connect. No telemetry, no accounts, nothing in the background, and no check for new versions of Aimlock. Adding another site means adding it to the page's rules in `window/tauri.conf.json` and the browser arguments in `window/src/main.rs`, and asking first.
 7. **Don't put local paths in a pack.** People share packs.
 8. **Fail with a message, not a panic.** Release builds use `panic = "abort"`, so a panic closes the window without explanation. Functions that read game or user files return `Res<T>`, and the error text is shown to the user as it is.
 9. **Keep the old names working.** `deadtint.json` packs and `%APPDATA%\Deadtint` settings are from before the rename.
@@ -37,7 +37,7 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
 | `window/src/main.rs` | The new window (Tauri): settings file, game folder, worker threads and the commands the page calls |
-| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods pages, `scene.js` is the street sketch, `style.css` the look |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `scene.js` is the street sketch, `style.css` the look |
 | `tests/engine.rs` | All tests |
 
 Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
@@ -46,7 +46,7 @@ The new window does the same in `make`, and tells the page through the `state` a
 
 - Keep both windows working, with the same settings file and the same packs.
 - The page never decides what goes in a pack. It sends the whole `Config` to `set`, and asks `aim` for crosshair codes and shapes.
-- The page is plain HTML, CSS and JavaScript, with no libraries and nothing loaded from the internet. Put user text through `esc` before it goes into HTML.
+- The page is plain HTML, CSS and JavaScript, with no libraries and no code loaded from the internet. Put user text, and everything from GameBanana, through `esc` before it goes into HTML.
 - Commands that wait for a dialog, read packs or play sound are `#[tauri::command(async)]`, so the window doesn't freeze.
 - The Tauri versions are pinned exactly, so an update can't pull in 3.0 early.
 
@@ -82,6 +82,8 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 **Crosshair.** Not part of the pack. The app makes a `DL.` code that the player pastes into Deadlock, so it never edits the game's settings files. `Config::same_pack` keeps crosshair edits from asking for a new Apply.
 
 **Mods library.** The files are the truth. A mod is on when its pack is `addons/pakNN_dir.vpk`, and off when it's in `game/citadel/aimlock/`. `library.json` in that folder holds only names, where a mod came from, and profiles, so never record there what's on. A pack's id is a checksum of its file list, except our own, which is always `look` because every Apply changes it. On, off, order and profiles all go through `mods::arrange`, which undoes every rename if one fails. "Start without mods" comments out the addons line in `gameinfo.gi`, and "Start Deadlock" restores it. Archives are opened with the `tar.exe` in Windows.
+
+**Store and Hero skins.** The page asks GameBanana's public API for lists and details. `mods::download` fetches the file itself with the `curl.exe` in Windows, picks up where it stopped when the server hangs up, and refuses one that GameBanana's virus scan hasn't cleared or whose checksum doesn't match. Sounds are numbered separately from mods, so an id always travels with its `sound` flag. An update is a file newer than every file the mod had when it was downloaded, and replaces all packs that came from the same download. `Mod/Multi` refuses the whole list if one mod was taken down, so `updates` drops that one and asks again. Hero skins wears a skin by moving its pack to the front, see `dress`. Pictures GameBanana covers stay covered unless the user asks.
 
 **Hit sounds.** These replace `sounds/hit_indicators/damage_send_{crit,default,lethal}_*.vsnd_c` with 16-bit PCM. MP3 would add a delay at the start.
 

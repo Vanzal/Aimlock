@@ -162,6 +162,25 @@ fn mods_turn_on_off_and_change_order() {
     assert_eq!(on(), before);
     mods::delete(&d, &id[0]).unwrap();
     assert!(!on().iter().any(|m| m.1 == "Mod 2") && list().len() == 4);
+    for i in list().into_iter().filter(|i| i.name.starts_with("Mod (")) { mods::delete(&d, &i.id).unwrap(); }
+    // An update to a download with several packs replaces them all, and the version that was on stays on. A rename survives adding the same file again.
+    let from = |file| Some(mods::From { id: 7, file, ..Default::default() });
+    let ids = mods::add(&d, &zip, "Set", from(1), None).unwrap();
+    let id = |n: &str| list().into_iter().find(|i| i.name == n).unwrap().id;
+    mods::rename(&d, &ids[2], "Mine").unwrap();
+    mods::add(&d, &zip, "Set", from(1), None).unwrap();
+    let (b, c) = (id("Set (b)"), id("Mine"));
+    mods::arrange(&d, &[b.clone(), id("hud"), c.clone()]).unwrap();
+    mods::profile(&d, "Set", true).unwrap();
+    for (n, f, v) in [("a", "sounds/a.vsnd_c", 13), ("b", "sounds/a.vsnd_c", 14), ("c", "panorama/c.vxml_c", 15)] { pack(&new.join(format!("{n}_dir.vpk")), &[f], v); }
+    std::fs::remove_file(new.join("a2_dir.vpk")).unwrap();
+    std::fs::remove_file(&zip).unwrap();
+    assert!(std::process::Command::new("C:\\Windows\\System32\\tar.exe").args(["-a", "-cf"]).arg(&zip).arg("-C").arg(&d).arg("new").status().unwrap().success());
+    let fresh = mods::add(&d, &zip, "Set", from(2), Some(&b)).unwrap();
+    assert!(on().iter().any(|m| m.1 == "Set (b)") && !on().iter().any(|m| m.1 == "Set (a)"));
+    assert!(!list().iter().any(|i| ids.contains(&i.id)), "the old packs are gone");
+    assert_eq!(list().iter().filter(|i| i.from == from(2)).count(), 3);
+    assert!(mods::scan(&d, &[]).unwrap().1.iter().find(|p| p.name == "Set").unwrap().on.iter().all(|i| fresh.contains(i)));
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
     assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
     assert!(!d.join("aimlock/unpacking").exists());

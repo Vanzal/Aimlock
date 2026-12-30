@@ -9,10 +9,10 @@ use std::{collections::{BTreeMap, HashMap, HashSet}, fs, path::{Path, PathBuf}, 
 /// Our own pack changes with every Apply, so it goes by this name instead of its contents.
 pub const LOOK: &str = "look";
 
-/// Where a mod was downloaded: GameBanana's numbers for the mod and the file, and the date of the mod's newest file at the time.
+/// Where a mod was downloaded: GameBanana's numbers for the mod and the file, and the date of the mod's newest file at the time. Sounds are numbered separately there.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct From { pub id: u64, pub file: u64, pub date: u64, pub image: String }
+pub struct From { pub id: u64, pub file: u64, pub sound: bool, pub date: u64, pub image: String }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Known { name: String, from: Option<From> }
@@ -206,7 +206,7 @@ pub fn arrange(citadel: &Path, want: &[String]) -> Res<()> {
 fn active(all: &[Pack]) -> Vec<String> { all.iter().filter(|p| p.item.slot.is_some()).map(|p| p.item.id.clone()).collect() }
 
 /// Adds a pack, or every pack inside an archive, and turns it on. Packs that change the same files are usually versions of one mod, so only the first of those goes on.
-/// With `replace`, the new packs take the place of that one.
+/// With `replace`, the new packs take the place of that one and of any others from the same download.
 pub fn add(citadel: &Path, file: &Path, name: &str, from: Option<From>, replace: Option<&str>) -> Res<Vec<String>> {
     let tmp = home(citadel).join("unpacking");
     let _ = fs::remove_dir_all(&tmp);
@@ -233,6 +233,13 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
     if found.is_empty() { return Err(format!("{} has no mod pack (.vpk) inside.", file_name(file))); }
     let mut l = library(citadel)?;
     let old = packs(citadel, &l);
+    let origin = |i: &Item| i.from.as_ref().map(|f| (f.id, f.file, f.sound));
+    let gone: Vec<&Item> = old.iter().map(|o| &o.item).find(|i| Some(i.id.as_str()) == replace && i.owner.is_none()).map_or(vec![], |r| old.iter().map(|o| &o.item).filter(|i| i.id == r.id || i.owner.is_none() && origin(i).is_some() && origin(i) == origin(r)).collect());
+    let many = found.len() > 1;
+    let label = |p: &Path| if many { format!("{name} ({})", stem(p)) } else { name.to_string() };
+    // In an update, the versions that were on stay on.
+    let was = |p: &Path| gone.iter().find(|g| g.name == label(p)).map(|g| g.slot.is_some());
+    found.sort_by_key(|p| was(p) != Some(true));
     let (mut ids, mut on, mut taken): (Vec<String>, Vec<String>, HashSet<String>) = (vec![], vec![], HashSet::new());
     for p in &found {
         let v = Vpk::open(p).map_err(|_| format!("{} is damaged or isn't a mod pack.", file_name(p)))?;
@@ -240,7 +247,7 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
         let id = v.id();
         let files = parts(p, &v);
         if let Some((f, _)) = files.iter().find(|f| !f.0.is_file()) { return Err(format!("{} is missing. Add the archive the mod came in.", file_name(f))); }
-        if v.names().all(|n| !taken.contains(n)) { on.push(id.clone()); taken.extend(v.names().cloned()); }
+        if was(p) != Some(false) && v.names().all(|n| !taken.contains(n)) { on.push(id.clone()); taken.extend(v.names().cloned()); }
         if !old.iter().any(|o| o.item.id == id) {
             // The listing goes last, so a pack never shows up before its parts are there.
             for (f, end) in files.into_iter().rev() {
@@ -250,24 +257,29 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
                 r.map_err(|e| { let _ = fs::remove_file(&part); format!("Couldn't copy {}: {e}", file_name(&f)) })?;
             }
         }
-        l.packs.insert(id.clone(), Known { name: if found.len() > 1 { format!("{name} ({})", stem(p)) } else { name.into() }, from: from.clone() });
+        // Adding a mod again doesn't undo a rename.
+        let known = l.packs.entry(id.clone()).or_insert_with(|| Known { name: label(p), from: None });
+        if from.is_some() { known.from = from.clone(); }
         ids.push(id);
     }
+    if on.is_empty() { on.push(ids[0].clone()); }
     save(citadel, &l)?;
     let mut want = active(&old);
-    want.retain(|w| !on.contains(w) || replace.is_none_or(|r| r == w));
-    match replace.map(|r| want.iter().position(|w| w == r)) {
-        Some(Some(i)) => { want.splice(i..=i, on.iter().cloned()); }
-        // An update to a mod that's off stays off.
-        Some(None) => {}
-        None => { on.retain(|o| !want.contains(o)); want.append(&mut on); }
-    }
+    if gone.is_empty() { on.retain(|o| !want.contains(o)); want.append(&mut on); }
+    // An update to a mod that's off stays off.
+    let swap = |list: &mut Vec<String>| if let Some(i) = list.iter().position(|w| gone.iter().any(|g| g.id == *w)) {
+        list.insert(i, String::new());
+        list.retain(|w| !on.contains(w) && !gone.iter().any(|g| g.id == *w));
+        let i = list.iter().position(|w| w.is_empty()).unwrap();
+        list.splice(i..=i, on.iter().cloned());
+    };
+    swap(&mut want);
     arrange(citadel, &want)?;
-    if let Some(r) = replace.filter(|r| !ids.iter().any(|i| i == r)) {
+    if !gone.is_empty() {
         l = library(citadel)?;
-        for p in &mut l.profiles { if let Some(i) = p.on.iter().position(|x| x == r) { p.on.splice(i..=i, on.iter().cloned()); } }
+        for p in &mut l.profiles { swap(&mut p.on); }
         save(citadel, &l)?;
-        delete(citadel, r)?;
+        for g in gone.iter().filter(|g| !ids.contains(&g.id)) { delete(citadel, &g.id)?; }
     }
     Ok(ids)
 }
@@ -327,18 +339,18 @@ pub fn bring_over(citadel: &Path) -> Res<usize> {
 }
 
 /// Downloads one of a mod's files from GameBanana, checks it and adds it. `part` hears how much has arrived.
-pub fn download(citadel: &Path, id: u64, file: u64, replace: Option<&str>, part: &(dyn Fn(f32) + Sync)) -> Res<String> {
+pub fn download(citadel: &Path, id: u64, file: u64, sound: bool, replace: Option<&str>, part: &(dyn Fn(f32) + Sync)) -> Res<String> {
     let dir = home(citadel).join("downloading");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
-    let r = download_to(citadel, &dir, id, file, replace, part);
+    let r = download_to(citadel, &dir, id, file, sound, replace, part);
     let _ = fs::remove_dir_all(&dir);
     r
 }
 fn curl() -> std::process::Command { let mut c = windows_tool("curl.exe"); c.args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20"]); c }
-fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, replace: Option<&str>, part: &(dyn Fn(f32) + Sync)) -> Res<String> {
+fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, sound: bool, replace: Option<&str>, part: &(dyn Fn(f32) + Sync)) -> Res<String> {
     let offline = "Couldn't reach GameBanana. Check your internet connection and try again.";
-    let page = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/Mod/{id}/ProfilePage")).output().map_err(|_| offline)?;
+    let page = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/{}/{id}/ProfilePage", if sound { "Sound" } else { "Mod" })).output().map_err(|_| offline)?;
     let page: serde_json::Value = serde_json::from_slice(&page.stdout).map_err(|_| offline)?;
     let f = page["_aFiles"].as_array().into_iter().flatten().find(|f| f["_idRow"].as_u64() == Some(file)).ok_or("That file isn't on GameBanana any more.")?;
     if f["_sAvResult"].as_str() != Some("clean") { return Err("GameBanana's virus scan hasn't cleared this file, so it wasn't downloaded.".into()); }
@@ -346,20 +358,34 @@ fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, replace: Option<&
     let ext = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
     if !["vpk", "zip", "7z", "rar"].contains(&ext.as_str()) { return Err(format!("Aimlock can't open .{ext} files. Get this one from its page.")); }
     let (size, to) = (f["_nFilesize"].as_u64().unwrap_or(0), dir.join(format!("mod.{ext}")));
-    let mut c = curl().args(["--speed-limit", "1", "--speed-time", "30", "--max-filesize", &(size + 1).to_string()]).arg("-o").arg(&to).arg(format!("https://gamebanana.com/dl/{file}")).spawn().map_err(|_| offline)?;
-    while c.try_wait().map_err(text)?.is_none() {
-        part(fs::metadata(&to).map_or(0., |m| m.len() as f32 / size.max(1) as f32));
-        std::thread::sleep(std::time::Duration::from_millis(200));
+    let arrived = || fs::metadata(&to).map_or(0, |m| m.len());
+    let (mut had, mut stuck) = (0, 0);
+    // GameBanana often hangs up partway through a large file, so carry on from there for as long as more arrives.
+    loop {
+        let mut c = curl().args(["--continue-at", "-", "--speed-limit", "1", "--speed-time", "30", "--max-filesize", &(size + 1).to_string()]).arg("-o").arg(&to).arg(format!("https://gamebanana.com/dl/{file}")).spawn().map_err(|_| offline)?;
+        let done = loop {
+            if let Some(s) = c.try_wait().map_err(text)? { break s.success(); }
+            part(arrived() as f32 / size.max(1) as f32);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        };
+        if done { break; }
+        let now = arrived();
+        stuck = if now > had { 0 } else { stuck + 1 };
+        if stuck == 3 { return Err("The download stopped. Check your internet connection and try again.".into()); }
+        had = now;
+        std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    if !c.wait().map_err(text)?.success() { return Err("The download stopped. Check your internet connection and try again.".into()); }
     let mut sum = md5::Context::new();
     std::io::copy(&mut fs::File::open(&to).map_err(text)?, &mut sum).map_err(text)?;
     if Some(format!("{:x}", sum.compute()).as_str()) != f["_sMd5Checksum"].as_str() { return Err("The download doesn't match GameBanana's checksum, so it wasn't used. Try again.".into()); }
-    let title = page["_sName"].as_str().unwrap_or(name).to_string();
+    let mut title = page["_sName"].as_str().unwrap_or(name).to_string();
+    // A second file of the same mod needs a name of its own.
+    if replace.is_none() && library(citadel)?.packs.values().any(|k| k.name == title && k.from.as_ref().is_some_and(|f| f.file != file)) { title = format!("{title} ({})", name.rsplit_once('.').map_or(name, |n| n.0)); }
     let pic = &page["_aPreviewMedia"]["_aImages"][0];
-    let image = pic["_sBaseUrl"].as_str().zip(pic["_sFile220"].as_str().or(pic["_sFile"].as_str())).map_or(String::new(), |(b, f)| format!("{b}/{f}"));
+    // Pictures GameBanana covers up aren't kept, so they can't show up in the library later.
+    let image = pic["_sBaseUrl"].as_str().filter(|_| page["_sInitialVisibility"] == "show").zip(pic["_sFile220"].as_str().or(pic["_sFile"].as_str())).map_or(String::new(), |(b, f)| format!("{b}/{f}"));
     // A mod can have several files, so an update is one newer than all of these.
     let date = page["_aFiles"].as_array().into_iter().flatten().filter_map(|f| f["_tsDateAdded"].as_u64()).max().unwrap_or(0);
-    add(citadel, &to, &title, Some(From { id, file, date, image }), replace)?;
+    add(citadel, &to, &title, Some(From { id, file, sound, date, image }), replace)?;
     Ok(title)
 }
