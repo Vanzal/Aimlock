@@ -78,6 +78,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - **Pack size.** Light with heroes comes to about 1.8 GB. `vpk::write` refuses packs near 2 GB, because it isn't known whether the game can load them.
 - **KV3 types 26 and 27** are the constants 0 and 1. They have no stored value.
 - **Unlit heroes.** Heroes in comp mode keep their normal shader on purpose. It's the one that fades an invisible hero, and `F_UNLIT` isn't, so switching them would show players the game hides.
+- **Invisible heroes.** The game blends a hidden hero into the background by `$cloakfactor`, 0 to 1, and only hides it completely at 1. A full-strength glow shines through everything in between, so `Mat::cloak_glow` fades it with the same value. Any new way of making heroes bright must do this too.
 - **Texture lists.** A material only loads textures named in its `RERL` block. `Mat::paint` makes `build` rewrite that list with `Resource::set_refs`.
 - **Tone curve.** A surface without shading still goes through the game's tone curve. `tex::light` undoes it, and a test compares its numbers with the installed game.
 - **Missing material settings aren't off.** Materials list only what differs from the shader's default, and tints, vertex colour and overlays default to on. Use `Mat::off`, not `edit`, to turn one off.

@@ -80,6 +80,8 @@ const ROUGH: &str = "materials/aimlock/rough.vtex";
 const PAINTS: [(&str, [u8; 4]); 3] = [(WHITE, [255; 4]), (BLACK, [0, 0, 0, 255]), (ROUGH, [128, 128, 255, 255])];
 /// How strongly flat surfaces glow. The game can't store more.
 const GLOW: f32 = 10.;
+/// How hidden an invisible hero is, from 0 to 1. The game names its own values by MurmurHash2 of this text.
+const CLOAK: (&str, u32) = ("$cloakfactor", 0x29d0a0df);
 
 /// A decoded material with typed access to its parameter lists.
 struct Mat { r: Resource, d: V, repainted: bool }
@@ -100,7 +102,7 @@ impl Mat {
     fn vectors(&mut self, f: impl Fn(&str, f64) -> Option<V>) { self.edit("m_vectorParams", "m_value", |n, v| f(n, v.arr().get(3).and_then(V::num).unwrap_or(0.))) }
     /// Sets a value, adding it if the material doesn't list it.
     fn put(&mut self, name: &str, v: V) {
-        let (list, field) = match &v { V::F(_) => ("m_floatParams", "m_flValue"), V::A(_) => ("m_vectorParams", "m_value"), V::S(..) => ("m_textureParams", "m_pValue"), _ => ("m_intParams", "m_nValue") };
+        let (list, field) = match &v { V::F(_) => ("m_floatParams", "m_flValue"), V::A(_) => ("m_vectorParams", "m_value"), V::S(..) => ("m_textureParams", "m_pValue"), V::Blob(_) => ("m_dynamicParams", "m_value"), _ => ("m_intParams", "m_nValue") };
         let Some(l) = self.d.get_mut(list).and_then(V::arr_mut) else { return };
         let key = |p: &V| p.get("m_name").and_then(V::str).unwrap_or("").to_ascii_lowercase();
         // The game keeps these lists sorted by name.
@@ -109,6 +111,16 @@ impl Mat {
     }
     /// Turns a setting off even if the material doesn't list it: the shader's own default is often on.
     fn off(&mut self, name: &str) { self.put(name, if name.starts_with("g_b") { V::I64(0) } else { V::F(0.) }) }
+    /// Makes the glow fade as the game hides a hero. The cloak only covers part of a half-hidden hero, and a full glow would shine through the rest.
+    fn cloak_glow(&mut self) {
+        // The game's own little script: 7 is a number, 0x19 reads a game value, 0x15 multiplies, 0x13 adds, 0 ends. The game only sets the value while a hero is hidden, and one that isn't set counts as 0.
+        let mut code = vec![7]; code.extend(GLOW.to_le_bytes());
+        code.push(7); code.extend((-GLOW).to_le_bytes());
+        code.push(0x19); code.extend(CLOAK.1.to_le_bytes());
+        code.extend([0x15, 0x13, 0]);
+        self.put("g_flSelfIllumScale1", V::Blob(code));
+        if let Some(l) = self.d.get_mut("m_renderAttributesUsed").and_then(V::arr_mut) { l.push(V::S(CLOAK.0.into(), 0)); }
+    }
     /// Uses one of our own textures.
     fn paint(&mut self, param: &str, with: &str) {
         let mark = self.d.get("m_textureParams").and_then(|l| l.arr().iter().find_map(|p| if let Some(V::S(_, m)) = p.get("m_pValue") { Some(*m) } else { None })).unwrap_or(0);
@@ -151,6 +163,8 @@ impl Mat {
                 for k in ["g_tTintMaskRimLightMask", "g_tNprOutlineMask", "g_tSheen"] { if t.contains_key(k) { self.paint(k, BLACK); } }
                 self.put("F_SELF_ILLUM", V::I64(1));
                 self.put("g_flSelfIllumScale1", V::F(GLOW as f64));
+                // Only these surfaces can be hidden.
+                if self.flag("F_USE_STATUS_EFFECTS_PROXY") { self.cloak_glow(); }
                 self.put("g_vSelfIllumTint1", vec4(faint, 0.));
                 self.put("g_vSelfIllumFresnelMaskTint1", vec4([1.; 3], 0.));
                 self.off("g_flSelfIllumAlbedoFactor1");

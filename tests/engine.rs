@@ -574,13 +574,49 @@ fn texture_lists_are_written_like_the_games() {
     assert!(seen > 1000, "{seen}");
 }
 
+/// Runs one of the game's scripted material settings. `read` gives the game values it asks for, by number.
+fn scripted(code: &[u8], read: impl Fn(u32) -> f32) -> f32 {
+    let (mut s, mut i) = (vec![], 0);
+    loop {
+        let arg = |i: usize| <[u8; 4]>::try_from(&code[i + 1..i + 5]).unwrap();
+        match code[i] {
+            0 => { assert_eq!((s.len(), i + 1), (1, code.len())); return s[0]; }
+            7 => { s.push(f32::from_le_bytes(arg(i))); i += 5; }
+            0x19 => { s.push(read(u32::from_le_bytes(arg(i)))); i += 5; }
+            op => { let (b, a) = (s.pop().unwrap(), s.pop().unwrap()); s.push(match op { 0x13 => a + b, 0x15 => a * b, _ => panic!("unknown step {op:#x}") }); i += 1; }
+        }
+    }
+}
+
+#[test]
+fn comp_mode_lets_heroes_turn_invisible() {
+    let Some((_, f)) = comp_pack(Comp::Heroes) else { return };
+    // The game's own number for "$cloakfactor": 0 is in plain sight, 1 is hidden.
+    const CLOAK: u32 = 0x29d0a0df;
+    let mut seen = 0;
+    for (n, m) in materials(&f) {
+        if surface(&f, &m, "1").is_none() || is_wall(&m) || number(&m, "F_USE_STATUS_EFFECTS_PROXY") != Some(1.) { continue; }
+        let list = m.get("m_dynamicParams").unwrap().arr();
+        let names: Vec<_> = list.iter().map(|p| p.get("m_name").and_then(V::str).unwrap().to_ascii_lowercase()).collect();
+        assert!(names.is_sorted(), "{n}: {names:?}");
+        let Some(V::Blob(code)) = list.iter().find(|p| p.get("m_name").and_then(V::str) == Some("g_flSelfIllumScale1")).and_then(|p| p.get("m_value")) else { panic!("{n} glows while invisible") };
+        let glow = |c: f32| scripted(code, |id| { assert_eq!(id, CLOAK, "{n}"); c });
+        assert_eq!(Some(glow(0.) as f64), number(&m, "g_flSelfIllumScale1"), "{n} changes colour in plain sight");
+        assert_eq!(glow(1.), 0., "{n} glows while invisible");
+        assert!(m.get("m_renderAttributesUsed").unwrap().arr().iter().any(|a| a.str() == Some("$cloakfactor")), "{n}");
+        seen += 1;
+    }
+    assert!(seen > 300, "{seen}");
+}
+
 #[test]
 fn comp_mode_makes_heroes_flat() {
     let Some((v, f)) = comp_pack(Comp::Heroes) else { return };
     let (mut flat, mut cut) = (0, 0);
     for (n, m) in materials(&f).filter(|(n, _)| n.starts_with("models/heroes")) {
         let on = |k: &str| number(&m, k).is_some_and(|x| x != 0.);
-        let scripted = m.get("m_dynamicParams").is_some_and(|l| l.arr().iter().any(|p| p.get("m_name").and_then(V::str).is_some_and(|k| k.contains("SelfIllum"))));
+        // Looked up in the game's own file, because the pack adds a script of its own.
+        let scripted = material(&v.read(n).unwrap()).get("m_dynamicParams").is_some_and(|l| l.arr().iter().any(|p| p.get("m_name").and_then(V::str).is_some_and(|k| k.contains("SelfIllum"))));
         let s = surface(&f, &m, "1");
         // Ghostly parts and effects the game drives itself must stay as they are.
         if ["F_TRANSLUCENT", "F_ADDITIVE_BLEND", "F_ADVANCED_TRANSLUCENCY", "F_GLASS", "F_UNLIT", "F_CLOAK"].iter().any(|k| on(k)) || scripted { assert!(s.is_none(), "{n} would turn solid"); continue; }
