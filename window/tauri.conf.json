@@ -1,11 +1,11 @@
 {
   "productName": "Aimlock",
   "identifier": "io.github.vanzal.aimlock",
-  "build": { "frontendDist": ["ui/index.html", "ui/style.css", "ui/scene.js", "ui/mods.js", "ui/store.js", "ui/app.js", "../assets/icon.png"] },
+  "build": { "frontendDist": ["ui/index.html", "ui/style.css", "ui/scene.js", "ui/mods.js", "ui/store.js", "ui/stats.js", "ui/app.js", "../assets/icon.png"] },
   "app": {
     "withGlobalTauri": true,
     "windows": [],
-    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://gamebanana.com; img-src 'self' https://images.gamebanana.com; media-src https://files.gamebanana.com" }
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://gamebanana.com https://api.deadlock-api.com; img-src 'self' https://images.gamebanana.com https://api.deadlock-api.com https://assets-bucket.deadlock-api.com; media-src https://files.gamebanana.com" }
   },
   "bundle": { "active": false, "icon": ["../assets/icon.ico"] }
 }

@@ -14,12 +14,13 @@ const PLAIN = [142, 112, 92];
 const SWATCHES = [[0, 255, 0], [255, 0, 0], [0, 140, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 128, 0], [255, 255, 255], [128, 255, 0], [255, 0, 110], [120, 60, 255], [0, 255, 150], [255, 200, 120], [160, 160, 170], [90, 20, 30], [15, 15, 18]];
 const SKIES = [['Game', 'Game default'], ['PitchBlack', 'Pitch black'], ['Custom', 'Custom']];
 const HITS = [['head', 'Headshot'], ['body', 'Body shot'], ['kill', 'Killing blow']];
-const PAGES = [['General', ['Home']], ['Mods', ['Hero skins', 'Store', 'Mods library']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail']], ['Aim and sound', ['Crosshair', 'Sounds']], ['Pack', ['Pack and game folder']]];
+const PAGES = [['General', ['Home']], ['Mods', ['Hero skins', 'Store', 'Mods library']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail']], ['Aim and sound', ['Crosshair', 'Sounds']], ['Play', ['Stats']], ['Pack', ['Pack and game folder']]];
 const ICONS = {
   Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
   'Map and sky': 'M2 15V8l4-2v9M6 15V3l5 2v10M11 15V8l5 2v5zM1 15h16', 'Texture detail': 'M2 3h14v12H2zM2 7h14M2 11h14M7 3v4M11 7v4M6 11v4', Crosshair: 'M9 2v4M9 12v4M2 9h4M12 9h4M9 8.9v.2',
   Sounds: 'M3 7v4h3l4 3V4L6 7zM13 6.5a4 4 0 0 1 0 5M15 4.5a7 7 0 0 1 0 9', 'Pack and game folder': 'M2 5h5l2 2h7v8H2z',
   'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5',
+  Stats: 'M2 15.500h14M4 13V9M9 13V3M14 13V6',
   warn: 'M9 2l7.5 13.5h-15zM9 7v4M9 13.4v.1', ok: 'M3.5 9.5l3.5 3.500 7.500-8', plain: 'M9 8v5M9 5v.1M9 1.500a7.500 7.500 0 1 0 .01 0', shut: 'M4 4l10 10M14 4L4 14',
 };
 const icon = n => `<svg class="i" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;

@@ -1,5 +1,5 @@
 Aimlock 1.0.0
-Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins and update check need internet. Windows 10/11.
+Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, Stats and the update check need internet. Windows 10/11.
 
 HOW TO USE
 1. Close Deadlock.
@@ -28,6 +28,7 @@ GOOD TO KNOW
 - The new window comes in five colours. Pick one under Window colours on the Pack and game folder page.
 - The new window also has a Mods library page. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them up and down. Where two mods change the same thing, the higher one wins. Close Deadlock first.
 - Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Files that GameBanana's virus scan hasn't cleared are refused. "Check for updates" is on the Mods library page.
+- Stats shows a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards. It comes from deadlock-api.com, a community site, and is only fetched when you open the page or click something on it. Some players and matches may be missing.
 - Mods that are off are kept in the "aimlock" folder next to Deadlock's addons folder. Aimlock moves and renames mods but never changes what's inside them. Delete removes a mod for good.
 - Mods from Deadlock Mod Manager and CompLock show up locked. "Bring them over" lets Aimlock look after the ones from Deadlock Mod Manager.
 - "Start without mods" switches every mod off for that game, Aimlock's look included. "Start Deadlock" switches them on again.

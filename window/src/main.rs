@@ -289,8 +289,8 @@ fn main() {
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))
                 .enable_clipboard_access().general_autofill_enabled(false)
-                // GameBanana is the only place the pages may reach. The browser inside can't look up anything else, not even for itself. The first switch is Tauri's own default.
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE gamebanana.com, EXCLUDE images.gamebanana.com, EXCLUDE files.gamebanana.com\"");
+                // GameBanana and deadlock-api.com (for Stats) are the only places the pages may reach. The browser inside can't look up anything else, not even for itself. The first switch is Tauri's own default.
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE gamebanana.com, EXCLUDE images.gamebanana.com, EXCLUDE files.gamebanana.com, EXCLUDE api.deadlock-api.com, EXCLUDE assets-bucket.deadlock-api.com\"");
             if let Some(d) = std::env::var_os("LOCALAPPDATA") { w = w.data_directory(Path::new(&d).join("Aimlock")); }
             if let Err(e) = w.build() { failed(e.to_string()); }
             let app = app.handle().clone();
