@@ -11,6 +11,7 @@ HOW TO USE
 GOOD TO KNOW
 - The street on the left is a sketch of your colours, not a game screenshot. The game will look different.
 - Everything goes into one addon pack (pakNN_dir.vpk) in Deadlock's addons folder. The first free number is used, and other mods are never changed.
+- If another mod changes the same files and has a lower pack number, its version shows instead of Aimlock's. Mods that remove cloth or simplify the map do this. Apply tells you which packs, and turning those mods off fixes it.
 - Remove pack (on the Pack tab) deletes only Aimlock's own pack.
 - If addons aren't switched on in gameinfo.gi, Aimlock adds the line and keeps a copy as gameinfo.gi.aimlock-backup.
 - The pack is built from your installed game files. After a Deadlock update, open Aimlock and apply again.

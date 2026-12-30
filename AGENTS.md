@@ -84,7 +84,8 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - **Colour texture alpha** is the tint mask in `environment_*` shaders, metalness in solid `pbr` and visibility in cut-outs.
 - **KV3 counts matter.** The object and array counts in the header match Valve's own. `check` compares them.
 - **Colour space.** Texture bytes are sRGB. Material tints are treated as linear, see `tex::linear`.
-- **Pack order.** The app assumes the lower pack number wins a conflict. That hasn't been confirmed in game.
+- **Pack order.** The lower pack number wins a conflict, confirmed in game. `steam::overridden` finds what ours loses, and Apply warns about it.
+- **Block counts.** Detailed hero models have hundreds of blocks (Solomon has 640), and the list of materials comes near the end. Never cap the count.
 
 ## Checking your work
 

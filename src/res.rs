@@ -13,7 +13,7 @@ impl Resource {
         let n = u32at(b, 12)?;
         let mut o = 8 + u32at(b, 8)?;
         let mut blocks = vec![];
-        for _ in 0..n.min(64) {
+        for _ in 0..n {
             let a = o + 4 + u32at(b, o + 4)?;
             let l = u32at(b, o + 8)?;
             blocks.push((b[o..o + 4].try_into().unwrap(), b.get(a..a + l).ok_or("Resource block is cut short")?.to_vec()));
@@ -83,7 +83,7 @@ fn name_id(n: &str) -> u64 {
 pub fn refs(b: &[u8]) -> Option<Vec<String>> {
     let n = u32at(b, 12).ok()?;
     let mut o = 8 + u32at(b, 8).ok()?;
-    for _ in 0..n.min(64) {
+    for _ in 0..n {
         if b.get(o..o + 4)? == b"RERL" {
             let a = o + 4 + u32at(b, o + 4).ok()?;
             let (off, c) = (u32at(b, a).ok()?, u32at(b, a + 4).ok()?);

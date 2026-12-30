@@ -64,6 +64,8 @@ pub struct Hero { pub id: String, pub name: String, model: String }
 
 /// Texture folders shared with effects, UI and gameplay. Changing one would leak into things the user didn't pick.
 fn shared(t: &str) -> bool { ["materials/default/", "materials/particle/", "materials/ui/", "materials/effects/", "materials/fx/", "materials/status/", "materials/water/", "materials/noise/"].iter().any(|p| t.starts_with(p)) }
+/// Troopers, bosses, turrets and pickups. Some hero materials and spare hero models borrow from them.
+fn gameplay(n: &str) -> bool { n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") }
 /// Things players need to recognise.
 fn landmark(n: &str) -> bool { ["models/npc", "models/props_gameplay/", "models/heroes", "models/abilities/", "models/base/", "models/items/", "materials/default/", "materials/tools", "materials/particle/", "materials/skybox/", "materials/fx/", "materials/effects/", "materials/water/", "materials/status/", "models/particle/", "models/match_intro/"].iter().any(|p| n.starts_with(p)) }
 fn colour_param(n: &str) -> bool { n.starts_with("g_tColor") }
@@ -244,7 +246,7 @@ impl Game {
             if n.ends_with(".vmdl_c") { m.extend(self.refs(&self.vpk, n).into_iter().filter(|r| r.ends_with(".vmat")).map(|r| r + "_c")); }
         }
         m.extend(self.refs(&self.vpk, &(h.model.clone() + "_c")).into_iter().filter(|r| r.ends_with(".vmat")).map(|r| r + "_c"));
-        m.retain(|n| self.vpk.has(n) && !["materials/default/", "materials/dev/", "materials/tools/", "materials/particle/", "materials/editor/", "materials/status/"].iter().any(|p| n.starts_with(p)));
+        m.retain(|n| self.vpk.has(n) && !n.starts_with("materials/") && !gameplay(n));
         m
     }
 
@@ -264,7 +266,7 @@ impl Game {
                     if !(colour_param(&param) || param == "g_tSheen") { continue; }
                     // The engine's shared grey default can't be replaced, so tint it instead.
                     if t.starts_with("materials/default/") { if colour_param(&param) { base = lin.map(|x| x / 0.495); } continue; }
-                    if shared(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
+                    if shared(&t) || gameplay(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
                     let o = self.vpk.read(&t)?;
                     let b = if shaped { tex::recolour_alpha(&o, rgb) } else { tex::flat(&o, [rgb[0], rgb[1], rgb[2], 255]) }.map_err(|e| format!("{t}: {e}"))?;
                     out.insert(t, b);

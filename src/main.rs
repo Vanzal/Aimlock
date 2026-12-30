@@ -27,7 +27,7 @@ enum Slot { All, One(String) }
 enum Msg {
     Progress(f32, String),
     Loaded(PathBuf, Result<Vec<Hero>, String>),
-    Applied(Box<Config>, Result<String, String>),
+    Applied(Box<Config>, Result<(String, Color32), String>),
     Saved(Result<String, String>),
     Played(Result<(), String>),
     Checked(Option<PathBuf>, Vec<(u32, usize)>),
@@ -137,7 +137,14 @@ impl App {
             };
             let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
             if save_as.is_some() { send(Msg::Saved(go().map(|p| format!("Saved {}.", name(&p))))); return; }
-            let r = steam::ensure_gameinfo(&g).and_then(|fixed| go().map(|p| format!("Applied as {}. {}Restart Deadlock if it's open.", name(&p), if fixed { "Addon loading is now switched on in gameinfo.gi. " } else { "" })));
+            let r = steam::ensure_gameinfo(&g).and_then(|fixed| go().map(|p| {
+                let lost = steam::overridden(&g);
+                let mut s = format!("Applied as {}. {}", name(&p), if fixed { "Addon loading is now switched on in gameinfo.gi. " } else { "" });
+                if lost.is_empty() { s.push_str("Restart Deadlock if it's open."); return (s, TEXT); }
+                let list: Vec<_> = lost.iter().map(|(n, c)| format!("pak{n:02} ({c} files)")).collect();
+                s.push_str(&format!("Other mods load first and replace part of it: {}. Turn those mods off to see all of your look, then restart Deadlock.", list.join(", ")));
+                (s, WARN)
+            }));
             send(Msg::Applied(Box::new(c), r));
         });
     }
@@ -153,7 +160,7 @@ impl App {
         while let Ok(m) = self.rx.try_recv() { match m {
             Msg::Progress(f, s) => self.busy = Some((f, s)),
             Msg::Loaded(g, r) => { if self.game.as_ref() != Some(&g) { continue; } self.busy = None; match r { Ok(h) => { self.say(format!("Found Deadlock with {} heroes.", h.len()), MUTED); self.heroes = h; } Err(e) => { self.game = None; self.heroes.clear(); self.tab = Tab::Pack; self.say(e, WARN) } } self.check(); }
-            Msg::Applied(c, r) => { self.busy = None; match r { Ok(s) => { self.applied = Some(*c); self.say(s, TEXT) } Err(e) => self.say(e, WARN) } self.check(); }
+            Msg::Applied(c, r) => { self.busy = None; match r { Ok((s, colour)) => { self.applied = Some(*c); self.say(s, colour) } Err(e) => self.say(e, WARN) } self.check(); }
             Msg::Saved(r) => { self.busy = None; match r { Ok(s) => self.say(s, TEXT), Err(e) => self.say(e, WARN) } }
             Msg::Played(r) => if let Err(e) = r { self.say(e, WARN) },
             Msg::Checked(i, c) => { self.installed = i; self.conflicts = c; }
@@ -421,7 +428,7 @@ impl App {
         else if self.conflicts.is_empty() { ui.label("No other pack changes the same files."); }
         else {
             let mine = self.installed.as_ref().and_then(|p| p.file_name()?.to_str()?.get(3..5)?.parse::<u32>().ok()).unwrap_or(0);
-            for (n, c) in &self.conflicts { ui.label(RichText::new(format!("pak{n:02}_dir.vpk also changes {c} of these files. {}", if *n < mine { "Its version should win, because its number is lower." } else { "Aimlock's version should win, because its number is lower." })).color(WARN)); }
+            for (n, c) in &self.conflicts { ui.label(RichText::new(format!("pak{n:02}_dir.vpk also changes {c} of these files. {}", if *n < mine { "Its version wins, because its number is lower. Turn that mod off to see Aimlock's." } else { "Aimlock's version wins, because its number is lower." })).color(WARN)); }
         }
         ui.add_space(12.);
         ui.heading("Deadlock folder");

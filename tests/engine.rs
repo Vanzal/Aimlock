@@ -116,6 +116,11 @@ fn never_touches_other_packs() {
     aimlock::vpk::write(&a.join("pak03_dir.vpk"), &f).unwrap();
     assert_eq!(steam::target(&d).unwrap(), a.join("pak03_dir.vpk"));
     assert_eq!(steam::installed(&d).unwrap(), a.join("pak03_dir.vpk"));
+    // The lower number wins in game, so only packs below ours take files from it.
+    let mut other = f.clone(); other.remove(steam::MARKER);
+    aimlock::vpk::write(&a.join("pak05_dir.vpk"), &other).unwrap();
+    assert_eq!(steam::conflicts(&d, &files), vec![(1, 1), (5, 1)]);
+    assert_eq!(steam::overridden(&d), vec![(1, 1)]);
     // A pack made under the app's old name is still recognised.
     f.remove(steam::MARKER);
     f.insert("deadtint.json".into(), b"{}".to_vec());
@@ -125,6 +130,18 @@ fn never_touches_other_packs() {
     steam::can_save(&a.join("pak03_dir.vpk")).unwrap();
     steam::can_save(&a.join("pak09_dir.vpk")).unwrap();
     for n in ["pak01_dir.vpk", "pak02_dir.vpk"] { assert!(steam::can_save(&a.join(n)).unwrap_err().contains(n)); }
+}
+
+/// Infernus's model has more than 64 blocks and lists its materials after them, so he was never coloured.
+#[test]
+fn finds_the_file_list_behind_many_blocks() {
+    let mut r = aimlock::res::Resource::parse(&[16u32, 12, 8, 0].map(u32::to_le_bytes).concat()).unwrap();
+    for _ in 0..90 { r.blocks.push((*b"MVTX", vec![7; 5])); }
+    let names = std::collections::BTreeSet::from(["models/a/coat.vmat".to_string(), "models/b/hat.vmat".to_string()]);
+    r.set_refs(&names);
+    let b = r.build();
+    assert_eq!(aimlock::res::refs(&b).unwrap().into_iter().collect::<std::collections::BTreeSet<_>>(), names);
+    assert_eq!(aimlock::res::Resource::parse(&b).unwrap().blocks.len(), 91);
 }
 
 /// Exported by Deadlock itself with the crosshair left at its defaults.
@@ -583,6 +600,12 @@ fn comp_mode_makes_heroes_flat() {
     assert!(flat > 350 && cut > 10, "{flat} flat, {cut} cut out");
     let haze = surface(&f, &material(&f["models/heroes_staging/haze/materials/hazev2.vmat_c"]), "1").unwrap();
     assert_flat("Haze", &haze, PINK);
+    // Infernus's model keeps its materials in another folder.
+    let coat = surface(&f, &material(&f["models/heroes_staging/inferno_v4/materials/inferno_clothes.vmat_c"]), "1").unwrap();
+    assert_flat("Infernus", &coat, GREEN);
+    // Spare models in hero folders borrow from troopers and turrets, which must keep their normal look.
+    let leaked: Vec<_> = hero_files().into_iter().filter(|n| n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") || n.starts_with("materials/") && n.ends_with(".vmat_c")).collect();
+    assert!(leaked.is_empty(), "{leaked:?}");
 }
 
 #[test]
