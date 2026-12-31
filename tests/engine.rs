@@ -231,11 +231,9 @@ fn never_touches_other_packs() {
     aimlock::vpk::write(&a.join("pak03_dir.vpk"), &f).unwrap();
     assert_eq!(steam::target(&d).unwrap(), a.join("pak03_dir.vpk"));
     assert_eq!(steam::installed(&d).unwrap(), a.join("pak03_dir.vpk"));
-    // The lower number wins in game, so only packs below ours take files from it.
     let mut other = f.clone(); other.remove(steam::MARKER);
     aimlock::vpk::write(&a.join("pak05_dir.vpk"), &other).unwrap();
     assert_eq!(steam::conflicts(&d, &files), vec![(1, 1), (5, 1)]);
-    assert_eq!(steam::overridden(&d), vec![(1, 1)]);
     // A pack made under the app's old name is still recognised.
     f.remove(steam::MARKER);
     f.insert("deadtint.json".into(), b"{}".to_vec());
@@ -924,6 +922,44 @@ fn comp_mode_clears_the_snow_and_sky() {
             for t in used { assert!(v.has(&t) || f.contains_key(&t) || was.contains(&t.trim_end_matches("_c").to_string()), "{n} uses {t}, which doesn't exist"); }
             for (l, k) in [("m_intParams", "m_name"), ("m_floatParams", "m_name"), ("m_vectorParams", "m_name"), ("m_textureParams", "m_name")] { let names: Vec<String> = m.get(l).unwrap().arr().iter().map(|p| p.get(k).and_then(V::str).unwrap().to_ascii_lowercase()).collect(); assert!(names.windows(2).all(|w| w[0] < w[1]), "{n}: {l} is out of order"); }
         }
+    }
+}
+
+#[test]
+fn gun_volume_changes_only_the_guns() {
+    let Some(v) = game() else { return };
+    let citadel = citadel().unwrap();
+    let g = Game::open(&citadel).unwrap();
+    let events = |b: &[u8]| { let V::O(o) = material(b) else { panic!("no events") }; o };
+    let base = |e: &V| e.get("base").and_then(V::str).unwrap_or_default().to_string();
+    for level in [0.5, 0.] {
+        let mut f = g.build(&Config { recolour: false, gun: level, ..Config::default() }, &citadel, &|_, _| {}).unwrap();
+        f.remove(steam::MARKER).unwrap();
+        let mut changed = 0;
+        for (n, b) in &f {
+            assert!(n.starts_with("soundevents/hero/"), "{n}");
+            let (old, new) = (events(&v.read(n).unwrap()), events(b));
+            assert_eq!(old.len(), new.len(), "{n}");
+            for ((k, a), (k2, b)) in old.iter().zip(&new) {
+                assert_eq!(k, k2);
+                if a == b { continue; }
+                changed += 1;
+                assert!(!base(a).contains("Foley"), "{n}: {k} is a reload or zoom");
+                let (V::O(x), V::O(y)) = (a, b) else { panic!("{n}: {k}") };
+                let volume = |e: &V| e.get("volume").and_then(V::num);
+                for (p, w) in y {
+                    let was = x.iter().find(|o| o.0 == *p).map(|o| &o.1);
+                    if p == "volume" { continue; }
+                    if level > 0. { assert_eq!(was, Some(w), "{n}: {k} {p}"); }
+                    else if p.starts_with("vsnd_files") { assert_eq!(w.str(), Some("sounds/common/null.vsnd"), "{n}: {k} {p}"); }
+                    else { assert_eq!(was, Some(w), "{n}: {k} {p}"); }
+                }
+                // Half as loud is 6 decibels less.
+                if let Some(now) = volume(b) { let want = if level > 0. { volume(a).unwrap_or(0.) - 6.0206 } else { -80. }; assert!((now - want).abs() < 0.001, "{n}: {k} {now}, not {want}"); }
+            }
+        }
+        // About two for each hero.
+        assert!(changed > 50, "{changed} at {level}");
     }
 }
 

@@ -76,12 +76,6 @@ pub fn conflicts(citadel: &Path, files: &HashSet<String>) -> Vec<(u32, usize)> {
     packs(citadel).into_iter().filter_map(|(n, p)| { let v = Vpk::open(&p).ok()?; if ours(&v) { return None; } let c = v.names().filter(|x| files.contains(*x)).count(); (c > 0).then_some((n, c)) }).collect()
 }
 
-/// Packs that load before ours and replace some of its files, with how many. The lower number wins.
-pub fn overridden(citadel: &Path) -> Vec<(u32, usize)> {
-    let Some((mine, v)) = packs(citadel).into_iter().find_map(|(n, p)| Vpk::open(&p).ok().filter(ours).map(|v| (n, v))) else { return vec![] };
-    conflicts(citadel, &v.names().cloned().collect()).into_iter().filter(|c| c.0 < mine).collect()
-}
-
 fn words(l: &str) -> Vec<String> { l.split("//").next().unwrap_or("").split_whitespace().map(|w| w.trim_matches('"').to_ascii_lowercase()).collect() }
 
 /// Put in front of the addons line by "Start without mods", so putting the line back leaves the file exactly as it was.

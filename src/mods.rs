@@ -269,7 +269,8 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
             // The listing goes last, so a pack never shows up before its parts are there.
             for (f, end) in files.into_iter().rev() {
                 let to = home(citadel).join(format!("{id}{end}"));
-                if archive { fs::rename(&f, &to) } else { copy(&f, &to) }.map_err(|e| format!("Couldn't copy {}: {e}", file_name(&f)))?;
+                // What was unpacked, downloaded or made in our own folder is ours to move.
+                if f.starts_with(home(citadel)) { fs::rename(&f, &to) } else { copy(&f, &to) }.map_err(|e| format!("Couldn't copy {}: {e}", file_name(&f)))?;
             }
         }
         // Adding a mod again doesn't undo a rename.
@@ -320,8 +321,9 @@ pub fn delete(citadel: &Path, id: &str) -> Res<()> {
     let all = packs(citadel, &library(citadel)?);
     let p = all.iter().find(|p| p.item.id == id).ok_or("That mod isn't there any more.")?;
     if let Some(o) = p.item.owner { return Err(format!("{} can't be deleted here ({o}).", p.item.name)); }
+    let Some(v) = &p.vpk else { return Err(format!("{} can't be read, so it can't be deleted here.", p.item.name)) };
     if p.item.slot.is_some() { let mut want = active(&all); want.retain(|w| w != id); arrange(citadel, &want)?; }
-    for (_, end) in parts(&p.path, p.vpk.as_ref().unwrap()) { fs::remove_file(home(citadel).join(format!("{id}{end}"))).map_err(|e| format!("Couldn't delete {}: {e}", p.item.name))?; }
+    for (_, end) in parts(&p.path, v) { fs::remove_file(home(citadel).join(format!("{id}{end}"))).map_err(|e| format!("Couldn't delete {}: {e}", p.item.name))?; }
     let mut l = library(citadel)?;
     l.packs.remove(id);
     save(citadel, &l)
