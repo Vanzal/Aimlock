@@ -101,6 +101,18 @@ const bareName = s => s.toLowerCase().replace(/^the /, '').replace(/[^a-z]/g, ''
 const tagOf = id => tags?.find(t => bareName(t[1]) === bareName(heroName(id)))?.[0];
 // A pack that touches many heroes is an overhaul, and CompLock's are performance tweaks. Neither is a skin.
 const skins = h => (lib?.list || []).filter(m => m.id !== 'look' && m.owner !== 'CompLock' && m.kinds.includes('Skins') && m.heroes.length < 4 && m.heroes.includes(h));
+// The heroes' portraits by hero, from deadlock-api.com: null until asked, {} while waiting or if it failed. They're only decoration, so a failure leaves the names alone.
+let portraits = null;
+async function getPortraits() {
+  if (portraits) return;
+  portraits = {};
+  try {
+    const r = await fetch('https://api.deadlock-api.com/v1/assets/heroes?only_active=true', { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw r.status;
+    portraits = Object.fromEntries((await r.json()).map(h => [h.class_name, h.images?.icon_image_small_webp]));
+  } catch { portraits = null; }
+  if (page === 'Hero skins') render();
+}
 // Skins cover the player's own colours on purpose, so that needs no warning.
 const wear = (heroes, picks) => { seen = true; return mods({ Arrange: dress(heroes, picks) }); };
 // The mods to have on when these heroes wear these skins. Skins go first, so nothing covers them. The others only make room, and locked packs keep their numbers.
@@ -172,7 +184,7 @@ ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><but
     const top = `<div class="row"><h1>Hero skins</h1><span class="sp"></span><button class="btn" data-do="shuffle" ${any && !st.busy ? '' : 'disabled'}>Shuffle all heroes</button></div>`;
     if (!st.heroes.length) return `${top}<p class="sub">Heroes appear here once Deadlock is found.</p>`;
     return `${top}<p class="sub">Pick a hero, then the skin to wear. Only you see it, and it covers your own colours on that hero. Close Deadlock before you change anything.</p>
-<div class="chips tight">${st.heroes.map(([id, n]) => { const w = skins(id).filter(isOn).length; return `<button class="chip" data-do="wearer" data-v="${esc(id)}" aria-pressed="${id === wearer}">${esc(n)}${w ? '<i class="dot" title="Wears a skin"></i>' : ''}</button>`; }).join('')}</div>
+<div class="chips tight">${st.heroes.map(([id, n]) => { const w = skins(id).filter(isOn).length; return `<button class="chip" data-do="wearer" data-v="${esc(id)}" aria-pressed="${id === wearer}">${portraits ? `<img class="face" ${portraits[id] ? `src="${esc(portraits[id])}"` : ''} alt="">` : ''}${esc(n)}${w ? '<i class="dot" title="Wears a skin"></i>' : ''}</button>`; }).join('')}</div>
 <div class="row above"><h3>${esc(heroName(wearer))} in your library</h3></div>
 ${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
 <div class="row"><h3>More for ${esc(heroName(wearer))}</h3><button class="btn" data-do="more">See all in the Store</button></div>
@@ -181,7 +193,7 @@ ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">As
 });
 Object.assign(enter, {
   Store: clicked => { if (clicked) shop.mod = null; render(); if (!lib) mods(); if (!shop.list && !shop.mod) find(); loadTags().then(render, () => {}); },
-  'Hero skins': clicked => { wearer ||= slot || st.heroes[0]?.[0] || ''; mods(); if (wearer && (clicked ? !rack.list : !rack.list && !rack.error)) hang(); },
+  'Hero skins': clicked => { getPortraits(); wearer ||= slot || st.heroes[0]?.[0] || ''; mods(); if (wearer && (clicked ? !rack.list : !rack.list && !rack.error)) hang(); },
 });
 Object.assign(typed, {
   search: v => { shop.q = v; clearTimeout(typing); typing = setTimeout(find, 500); },
