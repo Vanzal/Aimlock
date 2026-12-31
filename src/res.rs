@@ -12,10 +12,12 @@ impl Resource {
         let version = (u32at(b, 4)? >> 16) as u16;
         let n = u32at(b, 12)?;
         let mut o = 8 + u32at(b, 8)?;
-        let mut blocks = vec![];
+        let (mut blocks, mut room) = (vec![], b.len());
         for _ in 0..n {
             let a = o + 4 + u32at(b, o + 4)?;
             let l = u32at(b, o + 8)?;
+            // Blocks never share bytes, so together they can't be larger than the file. A damaged one could ask for gigabytes.
+            room = room.checked_sub(l).ok_or("Resource is damaged")?;
             blocks.push((b[o..o + 4].try_into().unwrap(), b.get(a..a + l).ok_or("Resource block is cut short")?.to_vec()));
             o += 12;
         }
@@ -86,12 +88,14 @@ pub fn refs(b: &[u8]) -> Option<Vec<String>> {
     for _ in 0..n {
         if b.get(o..o + 4)? == b"RERL" {
             let a = o + 4 + u32at(b, o + 4).ok()?;
-            let (off, c) = (u32at(b, a).ok()?, u32at(b, a + 4).ok()?);
+            let (off, c, mut room) = (u32at(b, a).ok()?, u32at(b, a + 4).ok()?, b.len());
             return (0..c).map(|i| {
                 let p = a + off + i * 16 + 8;
                 let q = p + u32at(b, p).ok()?;
                 let s = b.get(q..)?;
-                Some(String::from_utf8_lossy(&s[..s.iter().position(|x| *x == 0)?]).to_ascii_lowercase())
+                let l = s.iter().position(|x| *x == 0)?;
+                room = room.checked_sub(l)?;
+                Some(String::from_utf8_lossy(&s[..l]).to_ascii_lowercase())
             }).collect();
         }
         o += 12;

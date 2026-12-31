@@ -72,6 +72,23 @@ fn sounds_trim_pitch_and_volume() {
 }
 
 #[test]
+fn damaged_sounds_are_refused() {
+    let p = std::env::temp_dir().join("aimlock_damaged.wav");
+    let try_it = |b: &[u8]| { std::fs::write(&p, b).unwrap(); audio::render(&audio::Hit { path: p.to_str().unwrap().into(), ..Default::default() }) };
+    let good = audio::wav(&[[9000, -9000]; 500]);
+    assert!(try_it(&good).is_ok());
+    let mut b = good.clone();
+    b[24..28].fill(0);
+    assert!(try_it(&b).unwrap_err().contains("damaged"));
+    // Found behind junk, and behind another chunk, just the same.
+    assert!(try_it(&[&[7; 5000][..], &b].concat()).unwrap_err().contains("damaged"));
+    assert!(try_it(&[&b[..12], b"LIST\x04\0\0\0abcd", &b[12..]].concat()).unwrap_err().contains("damaged"));
+    // Any other wrong byte in the header is an error or a sound, never a crash.
+    for i in 0..44 { for x in [0, 1, 2, 3, 127, 128, 254, 255] { let mut b = good.clone(); b[i] = x; let _ = try_it(&b); } }
+    for i in (4..44).step_by(2) { for x in [[0; 2], [255; 2]] { let mut b = good.clone(); b[i..i + 2].copy_from_slice(&x); let _ = try_it(&b); } }
+}
+
+#[test]
 fn compiled_sound_is_complete() {
     let Some(v) = game() else { return };
     let k = "sounds/hit_indicators/damage_send_crit_01.vsnd_c";
@@ -96,6 +113,17 @@ fn gameinfo_gets_addons_once() {
     let off = steam::hide_addons(&n).unwrap().unwrap();
     assert_eq!(steam::hide_addons(&off).unwrap(), None);
     assert_eq!(steam::patch_gameinfo(&off).unwrap().unwrap(), n);
+    // The backup stays Valve's file however often addons go off and on, until an update brings a new one.
+    let d = std::env::temp_dir().join("aimlock_gameinfo"); std::fs::create_dir_all(&d).unwrap();
+    let (p, b) = (d.join("gameinfo.gi"), d.join("gameinfo.gi.aimlock-backup")); let _ = std::fs::remove_file(&b);
+    std::fs::write(&p, t).unwrap();
+    for _ in 0..2 { assert!(steam::ensure_gameinfo(&d).unwrap() && steam::without_addons(&d).unwrap()); }
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), t);
+    let new = t.replace("FileSystem", "NewSystem");
+    std::fs::write(&p, &new).unwrap();
+    assert!(steam::ensure_gameinfo(&d).unwrap());
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), new);
+    std::fs::remove_dir_all(&d).unwrap();
     if let Ok(g) = std::env::var("AIMLOCK_GAME") {
         let real: String = std::fs::read(Path::new(&g).with_file_name("gameinfo.gi")).unwrap().iter().map(|b| *b as char).collect();
         assert_eq!(steam::patch_gameinfo(&real).unwrap(), None); // this PC already has addons enabled
@@ -437,6 +465,69 @@ fn texture_detail_only_shrinks() {
     let themed = Config { map: MapTheme::DarkSlate, ..plain };
     let (a, b) = (build(themed.clone()), build(Config { detail: Detail::Potato, ..themed }));
     assert!(b.len() > a.len() && a.iter().all(|(n, x)| b.get(n) == Some(x)));
+}
+
+#[test]
+fn mods_of_deadlock_mod_manager_stay_its_own() {
+    let d = std::env::temp_dir().join("aimlock_dmm"); let _ = std::fs::remove_dir_all(&d);
+    let (a, new) = (d.join("addons"), d.join("new")); for x in [&a, &new] { std::fs::create_dir_all(x).unwrap(); }
+    for (n, v) in [("x", 1), ("y", 2)] { vpk::write(&new.join(format!("{n}_dir.vpk")), &[(format!("sounds/{n}.vsnd_c"), vec![v; 9])].into()).unwrap(); }
+    std::fs::copy(new.join("x_dir.vpk"), a.join("pak02_dir.vpk")).unwrap();
+    std::fs::copy(new.join("y_dir.vpk"), a.join("0_y_dir.vpk")).unwrap();
+    std::fs::write(a.join(".dmm.json"), r#"{"mods":{"0":{"currentVpks":["pak02_dir.vpk"],"disabledVpks":["0_y_dir.vpk"]}}}"#).unwrap();
+    let owners = || mods::scan(&d, &[]).unwrap().0.into_iter().map(|i| (i.id, i.owner)).collect::<Vec<_>>();
+    let before = owners();
+    assert!(before.len() == 2 && before.iter().all(|o| o.1 == Some("Deadlock Mod Manager")));
+    // Adding or renaming one doesn't take it over, whether it's on or off.
+    for n in ["x", "y"] { assert!(mods::add(&d, &new.join(format!("{n}_dir.vpk")), "Mine", None, None).unwrap_err().contains("Bring over")); }
+    for (id, _) in &before { assert!(mods::rename(&d, id, "Mine").is_err()); }
+    assert_eq!(owners(), before);
+    // Bringing them over does, and leaves its files alone.
+    assert_eq!(mods::bring_over(&d).unwrap(), 2);
+    assert!(owners().iter().all(|o| o.1.is_none()));
+    mods::arrange(&d, &[before[1].0.clone(), before[0].0.clone()]).unwrap();
+    assert!(a.join("0_y_dir.vpk").is_file() && !std::fs::read_dir(d.join("aimlock")).unwrap().flatten().any(|f| f.path().extension().is_some_and(|e| e == "tmp")));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn the_skin_preview_matches_the_pack() {
+    // Made with `recolour` in `window/ui/skin.js`. The two round differently, so they may be one apart.
+    let colours = [[200u8, 60, 30], [12, 200, 140], [90, 90, 90], [255, 255, 0], [40, 20, 250]];
+    for ((hue, strength, brightness), want) in [
+        ((0., 1., 1.), [[200, 60, 30], [12, 200, 140], [90, 90, 90], [255, 255, 0], [40, 20, 250]]),
+        ((120., 1., 1.), [[30, 200, 60], [140, 12, 200], [90, 90, 90], [0, 255, 255], [250, 40, 20]]),
+        ((-75., 0.4, 1.3), [[157, 75, 163], [194, 236, 138], [117, 117, 117], [178, 46, 79], [165, 255, 255]]),
+        ((30., 2., 0.5), [[126, 71, 0], [0, 98, 132], [45, 45, 45], [23, 150, 0], [122, 0, 217]]),
+        ((180., 0., 2.), [[255, 255, 255], [113, 113, 113], [180, 180, 180], [37, 37, 37], [255, 255, 255]]),
+    ] {
+        for (c, w) in colours.iter().zip(want) {
+            let got = Adjust { hue, strength, brightness }.apply(c.map(|x| x as f32 / 255.)).map(|x| (x * 255.).round().min(255.) as i32);
+            assert!(got.iter().zip(w).all(|(a, b)| (a - b).abs() <= 1), "{c:?} at {hue} {strength} {brightness}: {got:?}, not {w:?}");
+        }
+    }
+}
+
+#[test]
+fn damaged_files_cant_fill_the_memory() {
+    // Four billion values in a list whose type takes no bytes.
+    let words = |b: &mut Vec<u8>, w: &[u32]| for x in w { b.extend(x.to_le_bytes()) };
+    let mut b = b"\x053VK".to_vec();
+    b.extend([0; 16]);
+    words(&mut b, &[0, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+    words(&mut b, &[4, 0, 10, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+    words(&mut b, &[0]); words(&mut b, &[u32::MAX]); b.extend([10, 1]); words(&mut b, &[0xffeedd00]);
+    assert!(kv3::read(&b).unwrap_err().contains("too large"));
+    // Thousands of blocks, or names, that are all the same bytes.
+    let n = 3000u32;
+    let mut b = vec![]; words(&mut b, &[0, 0, 8, n]);
+    for i in 0..n { b.extend(b"DATA"); words(&mut b, &[n * 12 - i * 12 - 4, 60000]); }
+    b.extend([0; 60000]);
+    assert_eq!(Resource::parse(&b).err().as_deref(), Some("Resource is damaged"));
+    let mut b = vec![]; words(&mut b, &[0, 0, 8, 1]); b.extend(b"RERL"); words(&mut b, &[8, 8 + n * 16 + 60001, 8, n]);
+    for i in 0..n { words(&mut b, &[0, 0, (n - i) * 16 - 8, 0]); }
+    b.extend([b'a'; 60000]); b.push(0);
+    assert_eq!(res::refs(&b), None);
 }
 
 #[test]

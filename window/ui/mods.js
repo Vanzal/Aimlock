@@ -18,7 +18,7 @@ const button = (act, v) => $(`#main [data-do=${act}][data-v="${CSS.escape(v)}"]`
 async function mods(job = null) {
   if (!st.game) return;
   const { do: act, v } = document.activeElement?.dataset || {};
-  try { lib = await invoke('library', { job }); } catch (e) { warn(e); if (job) lib = await invoke('library', { job: null }); }
+  try { lib = await invoke('library', { job }); } catch (e) { warn(e); if (job) try { lib = await invoke('library', { job: null }); } catch { /* The same message again. */ } }
   doomed = '';
   render();
   // The list can't be used during a job, which drops the focus, and the mod may have moved since.
@@ -37,7 +37,7 @@ ${m.owner ? '' : `<div class="b">${m.id in fresh ? `<button class="btn main" dat
 }
 const modPages = {
   'Mods library'() {
-    const top = `<div class="row"><h1>Mods library</h1><span class="sp"></span>${lib?.list.some(m => !m.owner && m.from) ? `<button class="btn" data-do="updates" ${st.busy ? 'disabled' : ''}>Check for updates</button>` : ''}<button class="btn" data-do="plain" ${st.game ? '' : 'disabled'}>Start without mods</button><button class="btn main" data-do="modadd" ${st.game && !st.busy ? '' : 'disabled'}>Add mods…</button></div>`;
+    const top = `<div class="row"><h1>Mods library</h1><span class="sp"></span>${lib?.list.some(m => !m.owner && m.from) ? `<button class="btn" data-do="updates" ${st.busy ? 'disabled' : ''}>Check for updates</button>` : ''}<button class="btn" data-do="plain" ${st.game && !st.busy ? '' : 'disabled'}>Start without mods</button><button class="btn main" data-do="modadd" ${st.game && !st.busy ? '' : 'disabled'}>Add mods…</button></div>`;
     if (!st.game) return `${top}<p class="sub">Your mods appear here once Deadlock is found.</p>`;
     if (!lib) return `${top}<p class="sub">Looking at your mods…</p>`;
     const on = lib.list.filter(isOn), off = lib.list.filter(m => !isOn(m)), theirs = lib.list.filter(m => m.owner === 'Deadlock Mod Manager').length;

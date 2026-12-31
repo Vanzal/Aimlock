@@ -247,8 +247,7 @@ impl Game {
         let on = |h: &V, k: &str| h.get(k).and_then(V::num).unwrap_or(0.) != 0.;
         let mut out: Vec<Hero> = o.iter().filter_map(|(id, h)| {
             let model = h.get("m_strModelName")?.str()?.to_ascii_lowercase();
-            let released = h.get("m_eHeroDevelopmentState").and_then(V::str).is_none_or(|s| s.contains("Release"));
-            if on(h, "m_bDisabled") || on(h, "m_bInDevelopment") || !released && h.get("m_eHeroType").is_none() || h.get("m_eHeroType").is_none() || id == "hero_base" { return None; }
+            if on(h, "m_bDisabled") || on(h, "m_bInDevelopment") || h.get("m_eHeroType").is_none() || id == "hero_base" { return None; }
             let name = names.get(id).cloned().unwrap_or_else(|| { let s = id.trim_start_matches("hero_"); s[..1].to_uppercase() + &s[1..] });
             Some(Hero { id: id.clone(), name, model })
         }).collect();

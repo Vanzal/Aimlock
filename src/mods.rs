@@ -8,6 +8,7 @@ use std::{collections::{BTreeMap, HashMap, HashSet}, fs, path::{Path, PathBuf}, 
 
 /// Our own pack changes with every Apply, so it goes by this name instead of its contents.
 pub const LOOK: &str = "look";
+const DMM: &str = "Deadlock Mod Manager";
 
 /// Where a mod was downloaded: GameBanana's numbers for the mod and the file, and the date of the mod's newest file at the time. Sounds are numbered separately there.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -107,7 +108,7 @@ fn packs(citadel: &Path, l: &Library) -> Vec<Pack> {
         if copy && slot.is_none() { continue; }
         let (known, theirs) = (l.packs.get(&id), c.dmm.get(&file));
         let (mut name, mut from) = known.or(theirs).map_or_else(|| (stem(&path), None), |k| (k.name.clone(), k.from.clone()));
-        let mut owner = (theirs.is_some() && known.is_none()).then_some("Deadlock Mod Manager");
+        let mut owner = (theirs.is_some() && known.is_none()).then_some(DMM);
         if let Some((n, _)) = c.complock.get(&file).filter(|x| slot.is_some() && x.1 == size) { (name, from, owner) = (n.clone(), None, Some("CompLock")); }
         if id == LOOK { (name, from, owner) = ("Your Aimlock look".into(), None, None); }
         // Unreadable packs, and second copies of one already listed, can't be told apart later. They stay where they are.
@@ -203,6 +204,11 @@ pub fn arrange(citadel: &Path, want: &[String]) -> Res<()> {
     }
     Ok(())
 }
+/// Copies under another name first, so a copy that stops halfway is never taken for a pack.
+fn copy(f: &Path, to: &Path) -> std::io::Result<()> {
+    let part = to.with_extension("tmp");
+    fs::copy(f, &part).and_then(|_| fs::rename(&part, to)).inspect_err(|_| { let _ = fs::remove_file(&part); })
+}
 fn active(all: &[Pack]) -> Vec<String> { all.iter().filter(|p| p.item.slot.is_some()).map(|p| p.item.id.clone()).collect() }
 
 /// Adds a pack, or every pack inside an archive, and turns it on. Packs that change the same files are usually versions of one mod, so only the first of those goes on.
@@ -220,7 +226,13 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
     let mut found = vec![];
     if archive {
         let r = windows_tool("tar.exe").arg("-xf").arg(file).arg("-C").arg(tmp).args(["--include", "*.[vV][pP][kK]"]).output().map_err(|e| format!("Can't open {}: {e}", file_name(file)))?;
-        if !r.status.success() { return Err(format!("{} has no mod pack (.vpk) inside, or it's damaged.", file_name(file))); }
+        if !r.status.success() {
+            let (n, e) = (file_name(file), String::from_utf8_lossy(&r.stderr));
+            if e.contains("Not found in archive") { return Err(format!("{n} has no mod pack (.vpk) inside.")); }
+            // The tar in older Windows can't unpack these, and says so in several ways.
+            if !file.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) { return Err(format!("Windows couldn't unpack {n}. It's damaged, or your Windows is too old for this kind of archive. Unpack it with a program like 7-Zip, then add the .vpk file inside.")); }
+            return Err(format!("{n} is damaged. Download it again."));
+        }
         let mut dirs = vec![tmp.to_path_buf()];
         while let Some(d) = dirs.pop() {
             found.extend(vpks(&d));
@@ -241,20 +253,23 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
     let was = |p: &Path| gone.iter().find(|g| g.name == label(p)).map(|g| g.slot.is_some());
     found.sort_by_key(|p| was(p) != Some(true));
     let (mut ids, mut on, mut taken): (Vec<String>, Vec<String>, HashSet<String>) = (vec![], vec![], HashSet::new());
-    for p in &found {
+    // Every pack is looked at before any is copied, so a refusal leaves nothing behind.
+    let found = found.iter().map(|p| {
         let v = Vpk::open(p).map_err(|_| format!("{} is damaged or isn't a mod pack.", file_name(p)))?;
         if steam::ours(&v) { return Err("That's an Aimlock pack. Use Apply to make one here.".into()); }
         let id = v.id();
+        if let Some((n, o)) = old.iter().find(|o| o.item.id == id).and_then(|o| Some((&o.item.name, o.item.owner?))) { return Err(format!("You already have {n}, and {o} looks after it.{}", if o == DMM { " Bring over your mods in the Mods library first." } else { "" })); }
         let files = parts(p, &v);
         if let Some((f, _)) = files.iter().find(|f| !f.0.is_file()) { return Err(format!("{} is missing. Add the archive the mod came in.", file_name(f))); }
+        Ok((p, v, id, files))
+    }).collect::<Res<Vec<_>>>()?;
+    for (p, v, id, files) in found {
         if was(p) != Some(false) && v.names().all(|n| !taken.contains(n)) { on.push(id.clone()); taken.extend(v.names().cloned()); }
         if !old.iter().any(|o| o.item.id == id) {
             // The listing goes last, so a pack never shows up before its parts are there.
             for (f, end) in files.into_iter().rev() {
                 let to = home(citadel).join(format!("{id}{end}"));
-                let part = to.with_extension("tmp");
-                let r = if archive { fs::rename(&f, &to) } else { fs::copy(&f, &part).and_then(|_| fs::rename(&part, &to)) };
-                r.map_err(|e| { let _ = fs::remove_file(&part); format!("Couldn't copy {}: {e}", file_name(&f)) })?;
+                if archive { fs::rename(&f, &to) } else { copy(&f, &to) }.map_err(|e| format!("Couldn't copy {}: {e}", file_name(&f)))?;
             }
         }
         // Adding a mod again doesn't undo a rename.
@@ -314,6 +329,8 @@ pub fn delete(citadel: &Path, id: &str) -> Res<()> {
 
 pub fn rename(citadel: &Path, id: &str, name: &str) -> Res<()> {
     let mut l = library(citadel)?;
+    // An entry in the list is what makes a pack ours, so one that isn't can't get a name here.
+    if let Some(i) = packs(citadel, &l).iter().map(|p| &p.item).find(|i| i.id == id) { if let Some(o) = i.owner { return Err(format!("{} can't be renamed here ({o}).", i.name)); } }
     let from = l.packs.get(id).and_then(|k| k.from.clone());
     l.packs.insert(id.into(), Known { name: name.trim().into(), from });
     save(citadel, &l)
@@ -344,7 +361,7 @@ pub fn bring_over(citadel: &Path) -> Res<usize> {
         if steam::slot(&path).is_none() {
             for (f, end) in parts(&path, &v).into_iter().rev() {
                 let to = home(citadel).join(format!("{id}{end}"));
-                if !to.exists() { fs::hard_link(&f, &to).or_else(|_| fs::copy(&f, &to).map(|_| ())).map_err(|e| format!("Couldn't bring over {}: {e}", known.name))?; }
+                if !to.exists() { fs::hard_link(&f, &to).or_else(|_| copy(&f, &to)).map_err(|e| format!("Couldn't bring over {}: {e}", known.name))?; }
             }
         }
         l.packs.insert(id, known);

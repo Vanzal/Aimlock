@@ -1,8 +1,8 @@
 //! Decodes user sounds, applies volume / pitch / trim, and writes compiled game sounds.
 use crate::{kv3::V, res::Resource, vpk::Res};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Cursor, path::Path};
-use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error, formats::FormatOptions, io::{MediaSource, MediaSourceStream}, meta::MetadataOptions, probe::Hint};
+use std::{io::Cursor, path::Path};
+use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error, formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
 
 pub const RATE: u32 = 44100;
 const MAX_SECONDS: usize = 10;
@@ -14,14 +14,19 @@ impl Default for Hit { fn default() -> Self { Hit { path: String::new(), volume:
 
 fn decode(p: &Path) -> Res<(u32, Vec<[f32; 2]>)> {
     let name = p.file_name().unwrap_or_default().to_string_lossy();
-    let f = File::open(p).map_err(|e| format!("Can't read {name}: {e}"))?;
-    decode_from(Box::new(f), p.extension().and_then(|e| e.to_str()), &name)
+    let io = |e: std::io::Error| format!("Can't read {name}: {e}");
+    if std::fs::metadata(p).map_err(io)?.len() > 1 << 28 { return Err(format!("{name} is too big. Use a shorter sound.")); }
+    decode_from(std::fs::read(p).map_err(io)?, p.extension().and_then(|e| e.to_str()), &name)
 }
-fn decode_from(f: Box<dyn MediaSource>, ext: Option<&str>, name: &str) -> Res<(u32, Vec<[f32; 2]>)> {
+fn decode_from(f: Vec<u8>, ext: Option<&str>, name: &str) -> Res<(u32, Vec<[f32; 2]>)> {
     let bad = |e: String| format!("Can't read {name}: {e}");
+    // Symphonia panics on a WAV with a sample rate of 0. It also finds one behind other data, so the whole file is searched.
+    if let Some(i) = f.windows(4).position(|w| w == b"RIFF") {
+        if f[i..].windows(16).any(|w| w.starts_with(b"fmt ") && w[12..] == [0; 4]) { return Err(bad("it's damaged".into())); }
+    }
     let mut hint = Hint::new();
     if let Some(e) = ext { hint.with_extension(e); }
-    let mut fm = symphonia::default::get_probe().format(&hint, MediaSourceStream::new(f, Default::default()), &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
+    let mut fm = symphonia::default::get_probe().format(&hint, MediaSourceStream::new(Box::new(Cursor::new(f)), Default::default()), &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
         .map_err(|_| bad("not an OGG Vorbis, WAV or MP3 file".into()))?.format;
     let t = fm.default_track().ok_or_else(|| bad("no audio inside".into()))?;
     let id = t.id;
@@ -109,7 +114,7 @@ pub fn unpack(b: &[u8]) -> Res<Vec<[i16; 2]>> {
     let snd = c.get("m_vSound").ok_or("The game's sound layout has changed")?;
     let num = |k| snd.get(k).and_then(V::num).unwrap_or(0.) as u32;
     let (rate, s) = match (snd.get("m_nFormat").and_then(V::str), num("m_nChannels")) {
-        (Some("MP3"), _) => decode_from(Box::new(Cursor::new(r.stream)), Some("mp3"), "that sound")?,
+        (Some("MP3"), _) => decode_from(r.stream, Some("mp3"), "that sound")?,
         (Some("PCM16"), n @ 1..=2) => (num("m_nRate").max(8000), r.stream.chunks_exact(n as usize * 2).map(|f| { let at = |i: usize| i16::from_le_bytes([f[i], f[i + 1]]) as f32 / 32768.; [at(0), at(f.len() - 2)] }).collect()),
         _ => return Err("That sound is stored in a way Aimlock can't play.".into()),
     };

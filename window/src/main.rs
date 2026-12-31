@@ -207,6 +207,7 @@ fn open_page(id: u64, sound: bool) { steam::launch(&format!("https://gamebanana.
 #[tauri::command(async)]
 fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
     let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
+    if state(&app).busy.is_some() { return Err("Wait until Aimlock is done with the current job.".into()); }
     if steam::running() { return Err("Deadlock is already open.".into()); }
     if plain { steam::without_addons(&g)?; } else { steam::ensure_gameinfo(&g)?; }
     check(&app);

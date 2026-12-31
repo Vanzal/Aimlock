@@ -113,7 +113,7 @@ pub fn patch_gameinfo(t: &str) -> Res<Option<String>> {
     Ok(Some(out))
 }
 
-/// Makes sure addons load. Returns true if gameinfo.gi was changed (a backup is written first).
+/// Makes sure addons load. Returns true if gameinfo.gi was changed. The backup beside it is the file as it was before Aimlock's first change, or before the first one since a game update.
 pub fn ensure_gameinfo(citadel: &Path) -> Res<bool> { edit_gameinfo(citadel, patch_gameinfo) }
 /// Switches addons off until `ensure_gameinfo` next runs.
 pub fn without_addons(citadel: &Path) -> Res<bool> { edit_gameinfo(citadel, hide_addons) }
@@ -127,10 +127,10 @@ fn edit_gameinfo(citadel: &Path, edit: fn(&str) -> Res<Option<String>>) -> Res<b
     let t: String = raw.iter().map(|b| *b as char).collect();
     let Some(n) = edit(&t)? else { return Ok(false) };
     let io = |e: std::io::Error| format!("Can't update gameinfo.gi: {e}");
-    fs::write(citadel.join("gameinfo.gi.aimlock-backup"), &raw).map_err(io)?;
-    let tmp = citadel.join("gameinfo.gi.aimlock-tmp");
-    fs::write(&tmp, n.chars().map(|c| c as u8).collect::<Vec<_>>()).map_err(io)?;
-    fs::rename(&tmp, &p).map_err(io)?;
+    let put = |to: &Path, b: &[u8]| { let tmp = citadel.join("gameinfo.gi.aimlock-tmp"); fs::write(&tmp, b).and_then(|_| fs::rename(&tmp, to)).map_err(io) };
+    let backup = citadel.join("gameinfo.gi.aimlock-backup");
+    if !backup.exists() || !t.lines().any(|l| l.starts_with(OFF) || is_addons(&words(l))) { put(&backup, &raw)?; }
+    put(&p, &n.chars().map(|c| c as u8).collect::<Vec<_>>())?;
     Ok(true)
 }
 

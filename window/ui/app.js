@@ -270,7 +270,7 @@ function shell() {
   a.textContent = done ? 'Applied' : st.installed ? 'Apply changes' : 'Apply';
   a.disabled = !st.game || !!st.busy || st.same || st.empty;
   a.title = st.game && st.empty ? 'Change something first.' : '';
-  $('#play').disabled = !st.game;
+  $('#play').disabled = !st.game || !!st.busy;
   const wins = st.clashes.filter(c => c.wins), m = $('#msg');
   const shut = `<button class="shut" data-do="shut" aria-label="Close message">${icon('shut')}</button>`;
   const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${esc(listed(wins.map(c => `${packName(c.pack)} (${files(c.files)})`)))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
