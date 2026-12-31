@@ -40,7 +40,8 @@ You need:
 git clone https://github.com/Vanzal/Aimlock
 cd Aimlock
 cargo test
-cargo run --release --bin aimlock
+cargo run --release --bin aimlock          # the current window
+cargo run --release -p aimlock-window     # the new one
 ```
 
 On Linux you can build and open the window too, but sound playback, finding Steam and starting Deadlock only work on Windows.

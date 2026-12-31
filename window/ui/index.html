@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-GB">
+<head><meta charset="utf-8"><title>Aimlock</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header id="top" data-tauri-drag-region>
+<img src="icon.png" alt="" data-tauri-drag-region><b data-tauri-drag-region>Aimlock</b><span class="sp" data-tauri-drag-region></span>
+<button class="btn" id="play" data-do="deadlock">Start Deadlock</button><button class="btn main" id="apply" data-do="apply" disabled>Apply</button>
+<div class="win"><button data-do="minimise" aria-label="Minimise"><svg class="i"><path d="M4 9h10"/></svg></button><button data-do="maximise" aria-label="Maximise"><svg class="i"><rect x="4" y="4" width="10" height="10" rx="1.5"/></svg></button><button data-do="close" aria-label="Close"><svg class="i"><path d="M4 4l10 10M14 4L4 14"/></svg></button></div>
+</header>
+<div id="msg" role="status" hidden></div>
+<nav id="nav" aria-label="Pages"></nav>
+<main id="main"></main>
+<footer id="foot"></footer>
+<svg id="bg" aria-hidden="true"><defs><pattern id="p" width="360" height="320" patternUnits="userSpaceOnUse"><g fill="none" stroke="#232946" stroke-width="1.4">
+<path d="M60 26c13 21 21 32 21 45a21 21 0 0 1-42 0c0-13 8-24 21-45zM60 26v66"/><circle cx="60" cy="71" r="7"/>
+<circle cx="214" cy="70" r="34"/><circle cx="214" cy="70" r="22" stroke-dasharray="3 6"/><path d="M214 24v24M214 92v24M168 70h24M236 70h24"/><circle cx="214" cy="70" r="2.5" fill="#2b3254"/>
+<path d="M318 150v104M308 254h20M306 150h24l-5-24h-14zM311 126l7-10 7 10M299 138l-12-4M299 146h-14M337 138l12-4M337 146h14"/>
+<path d="M36 190h84v66H36zM36 212h84M36 234h84M64 190v22M92 190v22M50 212v22M78 212v22M106 212v22M64 234v22M92 234v22"/>
+<path d="M176 214c22-20 52 8 78-12M172 230c26-16 56 10 88-10M180 246c22-10 46 8 66-6"/>
+<path d="M140 146c5 8 8 12 8 17a8 8 0 0 1-16 0c0-5 3-9 8-17zM286 40c4 7 7 10 7 14a7 7 0 0 1-14 0c0-4 3-7 7-14zM150 284c4 7 7 10 7 14a7 7 0 0 1-14 0c0-4 3-7 7-14z"/></g>
+<g fill="#2b3254"><circle cx="124" cy="40" r="2"/><circle cx="134" cy="52" r="3.5"/><circle cx="118" cy="58" r="1.6"/><circle cx="270" cy="286" r="3"/><circle cx="282" cy="276" r="1.8"/><circle cx="20" cy="140" r="2.4"/><circle cx="224" cy="160" r="2"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#p)"/></svg>
+<script src="scene.js"></script><script src="mods.js"></script><script src="store.js"></script><script src="skin.js"></script><script src="stats.js"></script><script src="app.js"></script>
+</body>
+</html>

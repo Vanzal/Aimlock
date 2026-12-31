@@ -4,18 +4,18 @@ Instructions for coding agents working on Aimlock. People should start with [CON
 
 ## What this is
 
-Aimlock is an offline Windows app (Rust, egui) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
+Aimlock is a Windows app (Rust, with an egui window and a Tauri one that will replace it) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
 
 It is a cosmetic mod tool. It never reads or writes game memory, injects code, automates input or shows hidden information. Don't add features that do.
 
 ## Rules that must not break
 
 1. **Never modify Valve's files.** Open `pak01_*.vpk` and map files read-only. The one exception is `gameinfo.gi`, which `steam::ensure_gameinfo` edits only when addons are switched off, after writing a backup.
-2. **Never touch another mod's pack.** Only a pack containing `aimlock.json` (or the old `deadtint.json`) is ours. Overwrite and remove packs only through `steam::target` and `steam::installed`.
+2. **Never change what's inside another mod's pack.** Only a pack containing `aimlock.json` (or the old `deadtint.json`) is ours. Overwrite and remove it only through `steam::target` and `steam::installed`. Other packs are moved, renamed or deleted only by `src/mods.rs`, only when the user asks, and never while Deadlock runs. Packs another mod manager looks after stay locked until the user brings them over.
 3. **Always build from the installed game.** Don't embed game files, or cache them between runs. A Deadlock update must only require applying again.
 4. **Never commit game files, built packs or user sounds.** `.gitignore` covers `*.vpk` and `*.exe`, but check `git status` for extracted `*_c` files.
 5. **Write files atomically:** a temporary file, then a rename. A failed write must leave the old file intact.
-6. **Stay offline.** No network requests, telemetry or update checks.
+6. **Go online only when the user asks.** The Store, Hero skins and "Check for updates" talk to GameBanana, Stats talks to deadlock-api.com, and nothing else may connect. No telemetry, no accounts, nothing in the background, and no check for new versions of Aimlock. Adding another site means adding it to the page's rules in `window/tauri.conf.json` and the browser arguments in `window/src/main.rs`, and asking first.
 7. **Don't put local paths in a pack.** People share packs.
 8. **Fail with a message, not a panic.** Release builds use `panic = "abort"`, so a panic closes the window without explanation. Functions that read game or user files return `Res<T>`, and the error text is shown to the user as it is.
 9. **Keep the old names working.** `deadtint.json` packs and `%APPDATA%\Deadtint` settings are from before the rename.
@@ -31,19 +31,33 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/audio.rs` | Decodes, resamples, trims and compiles sounds; the Play button |
 | `src/pack.rs` | `Config`, and all decisions about which game files change |
 | `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
+| `src/mods.rs` | The mods library: lists, adds, orders, switches and deletes other mods' packs |
+| `src/skin.rs` | The skin editor: finds a hero's textures, portraits and sounds in the game or a mod, and builds a new pack |
 | `src/main.rs` | The window. No file format logic here |
 | `src/scene.rs` | The street sketch in the window. Drawn shapes only, no game art |
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
+| `window/src/main.rs` | The new window (Tauri): settings file, game folder, worker threads and the commands the page calls |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `scene.js` is the street sketch, `style.css` the look |
 | `tests/engine.rs` | All tests |
 
 Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
+
+The new window does the same in `make`, and tells the page through the `state` and `note` events. Until it replaces the old one:
+
+- Keep both windows working, with the same settings file and the same packs.
+- The page never decides what goes in a pack. It sends the whole `Config` to `set`, and asks `aim` for crosshair codes and shapes.
+- The page is plain HTML, CSS and JavaScript, with no libraries and no code loaded from the internet. Put user text, and everything from a website, through `esc` before it goes into HTML.
+- Use the colour variables in `style.css`, not fixed colours, or the page won't follow the window's colour themes.
+- Commands that wait for a dialog, read packs or play sound are `#[tauri::command(async)]`, so the window doesn't freeze.
+- The Tauri versions are pinned exactly, so an update can't pull in 3.0 early.
 
 ## Commands
 
 ```sh
 cargo test                                  # game-file checks are skipped without AIMLOCK_GAME
 cargo build --release --bin aimlock         # the app
+cargo build --release -p aimlock-window     # the new window, needs WebView2Loader.dll beside it
 cargo run --release --bin cli -- <citadel folder> <config.json> <out.vpk>   # build a pack, no window
 cargo run --release --bin inspect -- <pack.vpk>          # summarise a pack and parse every file in it
 cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the game's KV3 files and compare
@@ -55,7 +69,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 ## How the changes work
 
-**Heroes.** `scripts/heroes.vdata_c` lists the heroes and their models. Materials come from each model's folder and external references. Each colour texture is replaced with a flat one and the material's tints are reset. Cut-out and see-through materials (`F_ALPHA_TEST`, `F_TRANSLUCENT`, `F_ADDITIVE_BLEND`, `F_GLASS`) keep their alpha channel.
+**Heroes.** `scripts/heroes.vdata_c` lists the heroes and their models. Materials come from each model's folder and external references. Each colour texture is replaced with a flat one and the material's tints are reset. Cut-out and see-through materials (`F_ALPHA_TEST`, `F_TRANSLUCENT`, `F_ADDITIVE_BLEND`, `F_GLASS`) keep their alpha channel. Heroes in `Config::plain` are skipped, in comp mode too, and so are their files when another hero borrows them.
 
 **Map.** Materials come from the references inside `maps/dl_midtown.vpk` and the practice maps (`new_player_basics.vpk`, `hero_testing.vpk`), plus models named in their entity data. Gameplay objects are skipped by `landmark` in `pack.rs`. The winter snow is `materials/dev/citadel_snow.vmat_c`, which no map mentions.
 
@@ -69,15 +83,25 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 **Crosshair.** Not part of the pack. The app makes a `DL.` code that the player pastes into Deadlock, so it never edits the game's settings files. `Config::same_pack` keeps crosshair edits from asking for a new Apply.
 
+**Mods library.** The files are the truth. A mod is on when its pack is `addons/pakNN_dir.vpk`, and off when it's in `game/citadel/aimlock/`. `library.json` in that folder holds only names, where a mod came from, and profiles, so never record there what's on. A pack's id is a checksum of its file list, except our own, which is always `look` because every Apply changes it. On, off, order and profiles all go through `mods::arrange`, which undoes every rename if one fails. "Start without mods" comments out the addons line in `gameinfo.gi`, and "Start Deadlock" restores it. Archives are opened with the `tar.exe` in Windows.
+
+**Stats.** `window/ui/stats.js` asks deadlock-api.com only while its page is open. Each answer is kept with the player, search or match that asked for it, so a late one can't show under another name. Never pass `force_refetch`. Answers stay in memory; only the chosen player's number and name are saved.
+
+**Store and Hero skins.** The page asks GameBanana's public API for lists and details. `mods::download` fetches the file itself with the `curl.exe` in Windows, picks up where it stopped when the server hangs up, and refuses one that GameBanana's virus scan hasn't cleared or whose checksum doesn't match. Sounds are numbered separately from mods, so an id always travels with its `sound` flag. An update is a file newer than every file the mod had when it was downloaded, and replaces all packs that came from the same download. `Mod/Multi` refuses the whole list if one mod was taken down, so `updates` drops that one and asks again. Hero skins wears a skin by moving its pack to the front, see `dress`. Pictures GameBanana covers stay covered unless the user asks.
+
+**Skin editor.** `Skin::build` copies the source pack without mod programs' labels and lays the changes on top, so the source is only ever read. `tex::repaint` recolours every stored size, keeps alpha and the header, and writes BC3 or BC1. Files another hero uses, or in another hero's folder, are left alone. `Adjust::apply` and `recolour` in `skin.js` must give the same result, or the preview lies.
+
 **Hit sounds.** These replace `sounds/hit_indicators/damage_send_{crit,default,lethal}_*.vsnd_c` with 16-bit PCM. MP3 would add a delay at the start.
 
 ## Traps
 
 - **Shared textures.** `materials/default/`, `materials/particle/` and similar are used across the whole game. `shared()` in `pack.rs` guards against replacing them. Extend it rather than working around it.
 - **Mip order.** Texture mips are stored smallest first, so the largest is at the end of the stream.
+- **Loading picture.** Extra record type 1 in a texture is a 32×32 BC3 stand-in, whatever the texture's shape. Change it with the texture, or the old colours show while loading.
 - **Pack size.** Light with heroes comes to about 1.8 GB. `vpk::write` refuses packs near 2 GB, because it isn't known whether the game can load them.
 - **KV3 types 26 and 27** are the constants 0 and 1. They have no stored value.
 - **Unlit heroes.** Heroes in comp mode keep their normal shader on purpose. It's the one that fades an invisible hero, and `F_UNLIT` isn't, so switching them would show players the game hides.
+- **Invisible heroes.** The game blends a hidden hero into the background by `$cloakfactor`, 0 to 1, and only hides it completely at 1. A full-strength glow shines through everything in between, so `Mat::cloak_glow` fades it with the same value. Any new way of making heroes bright must do this too.
 - **Texture lists.** A material only loads textures named in its `RERL` block. `Mat::paint` makes `build` rewrite that list with `Resource::set_refs`.
 - **Tone curve.** A surface without shading still goes through the game's tone curve. `tex::light` undoes it, and a test compares its numbers with the installed game.
 - **Missing material settings aren't off.** Materials list only what differs from the shader's default, and tints, vertex colour and overlays default to on. Use `Mat::off`, not `edit`, to turn one off.
@@ -92,7 +116,8 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - Run `cargo test`. Set `AIMLOCK_GAME` if you have the game. If you don't, say that the game-file checks were skipped.
 - Changed `kv3.rs` or `res.rs`: `check` must report `bad 0`.
 - Changed `pack.rs` or `tex.rs`: build a pack with `cli`, then run `inspect` on it.
-- Changed `main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
+- Changed `src/main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
+- Changed `window/`: open the new window and look at every page at 940 × 640 and maximised.
 - A pack that parses can still look wrong. Only claim that something works in Deadlock if a person has seen it there.
 
 ## Style

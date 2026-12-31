@@ -30,11 +30,14 @@ jobs:
       - name: Test
         run: cargo test --locked
       - name: Build
-        run: cargo build --release --locked --bin aimlock
+        run: |
+          cargo build --release --locked --bin aimlock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked -p aimlock-window
       - name: Collect the app and its licences
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/aimlock.exe, README.txt, LICENSE, assets/OFL.txt dist -ErrorAction Stop
+          Copy-Item target/release/aimlock.exe, target/release/aimlock-window.exe, target/release/WebView2Loader.dll, README.txt, LICENSE, assets/OFL.txt, assets/WebView2.txt dist -ErrorAction Stop
       - uses: actions/upload-artifact@v7
         with:
           name: aimlock-windows

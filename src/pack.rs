@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, path::Path};
 pub enum MapTheme { Game, SmoothWhite, BrightWhite, DarkSlate, MutedSand, CyberMono, Custom }
 impl MapTheme {
     pub const ALL: [MapTheme; 7] = [MapTheme::Game, MapTheme::SmoothWhite, MapTheme::BrightWhite, MapTheme::DarkSlate, MapTheme::MutedSand, MapTheme::CyberMono, MapTheme::Custom];
-    pub fn name(self) -> &'static str { match self { MapTheme::Game => "Game default", MapTheme::SmoothWhite => "Smooth White", MapTheme::BrightWhite => "Bright White", MapTheme::DarkSlate => "Dark Slate", MapTheme::MutedSand => "Muted Sand", MapTheme::CyberMono => "Cyber Mono", MapTheme::Custom => "Custom" } }
+    pub fn name(self) -> &'static str { match self { MapTheme::Game => "Game default", MapTheme::SmoothWhite => "Smooth white", MapTheme::BrightWhite => "Bright white", MapTheme::DarkSlate => "Dark slate", MapTheme::MutedSand => "Muted sand", MapTheme::CyberMono => "Cyber mono", MapTheme::Custom => "Custom" } }
     pub fn colour(self, custom: Rgb) -> Option<Rgb> { Some(match self { MapTheme::Game => return None, MapTheme::SmoothWhite => [205, 205, 205], MapTheme::BrightWhite => [245, 245, 245], MapTheme::DarkSlate => [64, 72, 84], MapTheme::MutedSand => [184, 166, 134], MapTheme::CyberMono => [30, 32, 40], MapTheme::Custom => custom }) }
 }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
@@ -36,7 +36,10 @@ impl Comp {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct Config {
-    pub recolour: bool, pub colour: Rgb, pub heroes: BTreeMap<String, Rgb>, pub presets: Vec<(String, Rgb)>,
+    pub recolour: bool, pub colour: Rgb, pub heroes: BTreeMap<String, Rgb>,
+    /// Heroes that keep the game's own look while the others are coloured, in comp mode too.
+    pub plain: BTreeSet<String>,
+    pub presets: Vec<(String, Rgb)>,
     pub map: MapTheme, pub map_custom: Rgb, pub sky: Sky, pub sky_custom: Rgb,
     pub comp: Comp, pub detail: Detail, pub detail_heroes: bool,
     pub gun: f32, pub head: Hit, pub body: Hit, pub kill: Hit, pub game: String,
@@ -44,31 +47,35 @@ pub struct Config {
     pub crosshair: Crosshair,
 }
 impl Default for Config {
-    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
+    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), plain: BTreeSet::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
 }
 impl Config {
-    /// Comp mode always colours heroes, and picks the map and sky itself. The player's own choices stay saved for when it's off.
+    /// Comp mode colours heroes either way, and picks the map and sky itself. The player's own choices stay saved for when it's off.
     pub fn paints_heroes(&self) -> bool { self.recolour || self.comp != Comp::Off }
     pub fn map_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.map.colour(self.map_custom) } else { None } }
     pub fn sky_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.sky.colour(self.sky_custom) } else { Some([0; 3]) } }
     /// Whether both build the same pack. Saved colours and the crosshair aren't in it.
     pub fn same_pack(&self, o: &Config) -> bool {
         let made = |c: &Config| (c.paints_heroes(), c.colour, c.comp, c.map_colour(), c.sky_colour(), c.detail, c.detail != Detail::Game && c.detail_heroes, c.gun);
-        made(self) == made(o) && self.heroes == o.heroes && [&self.head, &self.body, &self.kill] == [&o.head, &o.body, &o.kill]
+        made(self) == made(o) && self.heroes == o.heroes && self.plain == o.plain && [&self.head, &self.body, &self.kill] == [&o.head, &o.body, &o.kill]
     }
     pub fn is_empty(&self) -> bool { !self.paints_heroes() && self.map_colour().is_none() && self.sky_colour().is_none() && self.detail == Detail::Game && self.gun >= 0.995 && [&self.head, &self.body, &self.kill].iter().all(|h| h.path.is_empty()) }
 }
 
 #[derive(Clone)]
-pub struct Hero { pub id: String, pub name: String, model: String }
+pub struct Hero { pub id: String, pub name: String, pub(crate) model: String }
+impl Hero {
+    /// The game folder that holds the hero's model and materials.
+    pub fn folder(&self) -> &str { self.model.rsplit_once('/').map_or("", |x| x.0) }
+}
 
 /// Texture folders shared with effects, UI and gameplay. Changing one would leak into things the user didn't pick.
 fn shared(t: &str) -> bool { ["materials/default/", "materials/particle/", "materials/ui/", "materials/effects/", "materials/fx/", "materials/status/", "materials/water/", "materials/noise/"].iter().any(|p| t.starts_with(p)) }
 /// Troopers, bosses, turrets and pickups. Some hero materials and spare hero models borrow from them.
-fn gameplay(n: &str) -> bool { n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") }
+pub(crate) fn gameplay(n: &str) -> bool { n.starts_with("models/npc") || n.starts_with("models/props_gameplay/") }
 /// Things players need to recognise.
 fn landmark(n: &str) -> bool { ["models/npc", "models/props_gameplay/", "models/heroes", "models/abilities/", "models/base/", "models/items/", "materials/default/", "materials/tools", "materials/particle/", "materials/skybox/", "materials/fx/", "materials/effects/", "materials/water/", "materials/status/", "models/particle/", "models/match_intro/"].iter().any(|p| n.starts_with(p)) }
-fn colour_param(n: &str) -> bool { n.starts_with("g_tColor") }
+pub(crate) fn colour_param(n: &str) -> bool { n.starts_with("g_tColor") }
 fn numbered(n: &str, base: &str) -> bool { n.strip_prefix(base).is_some_and(|r| r.chars().all(|c| c.is_ascii_digit())) }
 fn vec4(c: [f32; 3], w: f64) -> V { V::A(vec![V::F(c[0] as f64), V::F(c[1] as f64), V::F(c[2] as f64), V::F(w)]) }
 
@@ -80,15 +87,17 @@ const ROUGH: &str = "materials/aimlock/rough.vtex";
 const PAINTS: [(&str, [u8; 4]); 3] = [(WHITE, [255; 4]), (BLACK, [0, 0, 0, 255]), (ROUGH, [128, 128, 255, 255])];
 /// How strongly flat surfaces glow. The game can't store more.
 const GLOW: f32 = 10.;
+/// How hidden an invisible hero is, from 0 to 1. The game names its own values by MurmurHash2 of this text.
+const CLOAK: (&str, u32) = ("$cloakfactor", 0x29d0a0df);
 
 /// A decoded material with typed access to its parameter lists.
-struct Mat { r: Resource, d: V, repainted: bool }
+pub(crate) struct Mat { r: Resource, d: V, repainted: bool }
 impl Mat {
-    fn open(b: &[u8]) -> Res<Mat> { let r = Resource::parse(b)?; let d = r.kv(b"DATA")?; Ok(Mat { r, d, repainted: false }) }
+    pub(crate) fn open(b: &[u8]) -> Res<Mat> { let r = Resource::parse(b)?; let d = r.kv(b"DATA")?; Ok(Mat { r, d, repainted: false }) }
     fn shader(&self) -> &str { self.d.get("m_shaderName").and_then(V::str).unwrap_or("") }
-    fn value(&self, list: &str, field: &str, n: &str) -> Option<&V> { self.d.get(list)?.arr().iter().find(|p| p.get("m_name").and_then(V::str) == Some(n))?.get(field) }
-    fn flag(&self, n: &str) -> bool { self.value("m_intParams", "m_nValue", n).is_some_and(|v| v.num() != Some(0.)) }
-    fn textures(&self) -> Vec<(String, String)> {
+    pub(crate) fn value(&self, list: &str, field: &str, n: &str) -> Option<&V> { self.d.get(list)?.arr().iter().find(|p| p.get("m_name").and_then(V::str) == Some(n))?.get(field) }
+    pub(crate) fn flag(&self, n: &str) -> bool { self.value("m_intParams", "m_nValue", n).is_some_and(|v| v.num() != Some(0.)) }
+    pub(crate) fn textures(&self) -> Vec<(String, String)> {
         self.d.get("m_textureParams").map_or(&[][..], V::arr).iter().filter_map(|p| Some((p.get("m_name")?.str()?.to_string(), p.get("m_pValue")?.str()?.trim_start_matches("resource:").to_ascii_lowercase() + "_c"))).collect()
     }
     fn edit(&mut self, list: &str, val: &str, f: impl Fn(&str, &V) -> Option<V>) {
@@ -97,10 +106,10 @@ impl Mat {
             if let Some(v) = p.get(val).and_then(|v| f(&n, v)) { p.set(val, v); }
         }
     }
-    fn vectors(&mut self, f: impl Fn(&str, f64) -> Option<V>) { self.edit("m_vectorParams", "m_value", |n, v| f(n, v.arr().get(3).and_then(V::num).unwrap_or(0.))) }
+    pub(crate) fn vectors(&mut self, f: impl Fn(&str, f64) -> Option<V>) { self.edit("m_vectorParams", "m_value", |n, v| f(n, v.arr().get(3).and_then(V::num).unwrap_or(0.))) }
     /// Sets a value, adding it if the material doesn't list it.
     fn put(&mut self, name: &str, v: V) {
-        let (list, field) = match &v { V::F(_) => ("m_floatParams", "m_flValue"), V::A(_) => ("m_vectorParams", "m_value"), V::S(..) => ("m_textureParams", "m_pValue"), _ => ("m_intParams", "m_nValue") };
+        let (list, field) = match &v { V::F(_) => ("m_floatParams", "m_flValue"), V::A(_) => ("m_vectorParams", "m_value"), V::S(..) => ("m_textureParams", "m_pValue"), V::Blob(_) => ("m_dynamicParams", "m_value"), _ => ("m_intParams", "m_nValue") };
         let Some(l) = self.d.get_mut(list).and_then(V::arr_mut) else { return };
         let key = |p: &V| p.get("m_name").and_then(V::str).unwrap_or("").to_ascii_lowercase();
         // The game keeps these lists sorted by name.
@@ -109,6 +118,16 @@ impl Mat {
     }
     /// Turns a setting off even if the material doesn't list it: the shader's own default is often on.
     fn off(&mut self, name: &str) { self.put(name, if name.starts_with("g_b") { V::I64(0) } else { V::F(0.) }) }
+    /// Makes the glow fade as the game hides a hero. The cloak only covers part of a half-hidden hero, and a full glow would shine through the rest.
+    fn cloak_glow(&mut self) {
+        // The game's own little script: 7 is a number, 0x19 reads a game value, 0x15 multiplies, 0x13 adds, 0 ends. The game only sets the value while a hero is hidden, and one that isn't set counts as 0.
+        let mut code = vec![7]; code.extend(GLOW.to_le_bytes());
+        code.push(7); code.extend((-GLOW).to_le_bytes());
+        code.push(0x19); code.extend(CLOAK.1.to_le_bytes());
+        code.extend([0x15, 0x13, 0]);
+        self.put("g_flSelfIllumScale1", V::Blob(code));
+        if let Some(l) = self.d.get_mut("m_renderAttributesUsed").and_then(V::arr_mut) { l.push(V::S(CLOAK.0.into(), 0)); }
+    }
     /// Uses one of our own textures.
     fn paint(&mut self, param: &str, with: &str) {
         let mark = self.d.get("m_textureParams").and_then(|l| l.arr().iter().find_map(|p| if let Some(V::S(_, m)) = p.get("m_pValue") { Some(*m) } else { None })).unwrap_or(0);
@@ -151,6 +170,8 @@ impl Mat {
                 for k in ["g_tTintMaskRimLightMask", "g_tNprOutlineMask", "g_tSheen"] { if t.contains_key(k) { self.paint(k, BLACK); } }
                 self.put("F_SELF_ILLUM", V::I64(1));
                 self.put("g_flSelfIllumScale1", V::F(GLOW as f64));
+                // Only these surfaces can be hidden.
+                if self.flag("F_USE_STATUS_EFFECTS_PROXY") { self.cloak_glow(); }
                 self.put("g_vSelfIllumTint1", vec4(faint, 0.));
                 self.put("g_vSelfIllumFresnelMaskTint1", vec4([1.; 3], 0.));
                 self.off("g_flSelfIllumAlbedoFactor1");
@@ -196,7 +217,7 @@ impl Mat {
         }
         Ok(true)
     }
-    fn build(mut self) -> Res<Vec<u8>> {
+    pub(crate) fn build(mut self) -> Res<Vec<u8>> {
         if self.repainted { let l = self.d.get("m_textureParams").map_or(&[][..], V::arr).iter().filter_map(|p| Some(p.get("m_pValue")?.str()?.trim_start_matches("resource:").to_string())).collect(); self.r.set_refs(&l); }
         let d = std::mem::replace(&mut self.d, V::Null); self.r.set_kv(b"DATA", &d)?; Ok(self.r.build())
     }
@@ -205,14 +226,14 @@ impl Mat {
 /// A material's own tint, and whether the picture's alpha limits where it applies.
 type Tint = ([f32; 3], bool);
 
-pub struct Game { vpk: Vpk }
-type Files = BTreeMap<String, Vec<u8>>;
+pub struct Game { pub(crate) vpk: Vpk }
+pub type Files = BTreeMap<String, Vec<u8>>;
 pub type Progress<'a> = &'a (dyn Fn(f32, &str) + Sync);
 
 impl Game {
     pub fn open(citadel: &Path) -> Res<Game> { Ok(Game { vpk: Vpk::open(&citadel.join("pak01_dir.vpk"))? }) }
 
-    fn refs(&self, v: &Vpk, n: &str) -> Vec<String> {
+    pub(crate) fn refs(&self, v: &Vpk, n: &str) -> Vec<String> {
         let head = v.read_head(n, 1 << 16).ok();
         head.and_then(|b| res::refs(&b)).or_else(|| res::refs(&v.read(n).ok()?)).unwrap_or_default()
     }
@@ -236,10 +257,10 @@ impl Game {
         Ok(out)
     }
 
-    fn model_files(&self) -> BTreeSet<&String> { self.vpk.names().filter(|n| n.ends_with(".vmat_c") || n.ends_with(".vmdl_c")).collect() }
+    pub(crate) fn model_files(&self) -> BTreeSet<&String> { self.vpk.names().filter(|n| n.ends_with(".vmat_c") || n.ends_with(".vmdl_c")).collect() }
 
-    fn hero_materials(&self, h: &Hero, by_dir: &BTreeSet<&String>) -> BTreeSet<String> {
-        let dir = h.model.rsplit_once('/').map_or("", |x| x.0).to_string() + "/";
+    pub(crate) fn hero_materials(&self, h: &Hero, by_dir: &BTreeSet<&String>) -> BTreeSet<String> {
+        let dir = h.folder().to_string() + "/";
         let mut m = BTreeSet::new();
         for n in by_dir.range::<String, _>(dir.clone()..).take_while(|n| n.starts_with(&dir)) {
             if n.ends_with(".vmat_c") { m.insert((*n).clone()); }
@@ -252,12 +273,15 @@ impl Game {
 
     fn recolour_heroes(&self, c: &Config, heroes: &[Hero], out: &mut Files, p: Progress) -> Res<()> {
         let names = self.model_files();
-        for (i, h) in heroes.iter().enumerate() {
+        // A few heroes borrow files from another hero's folder. The borrower mustn't colour a hero that keeps the game's look.
+        let kept: Vec<String> = heroes.iter().filter(|h| c.plain.contains(&h.id)).map(|h| format!("{}/", h.folder())).collect();
+        let kept = |n: &str| kept.iter().any(|f| n.starts_with(f.as_str()));
+        for (i, h) in heroes.iter().enumerate().filter(|(_, h)| !c.plain.contains(&h.id)) {
             p(i as f32 / heroes.len() as f32, &format!("Colouring {}", h.name));
             let rgb = *c.heroes.get(&h.id).unwrap_or(&c.colour);
             let lin = linear3(rgb);
             for n in self.hero_materials(h, &names) {
-                if out.contains_key(&n) { continue; } // shared with a hero already done
+                if out.contains_key(&n) || kept(&n) { continue; } // shared with a hero already done, or one left alone
                 let mut m = Mat::open(&self.vpk.read(&n)?).map_err(|e| format!("{n}: {e}"))?;
                 if c.comp != Comp::Off && m.flatten(false, |_, _| Ok(rgb))? { out.insert(n, m.build()?); continue; }
                 let shaped = m.shaped();
@@ -266,7 +290,7 @@ impl Game {
                     if !(colour_param(&param) || param == "g_tSheen") { continue; }
                     // The engine's shared grey default can't be replaced, so tint it instead.
                     if t.starts_with("materials/default/") { if colour_param(&param) { base = lin.map(|x| x / 0.495); } continue; }
-                    if shared(&t) || gameplay(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
+                    if shared(&t) || gameplay(&t) || kept(&t) || out.contains_key(&t) || !self.vpk.has(&t) { continue; }
                     let o = self.vpk.read(&t)?;
                     let b = if shaped { tex::recolour_alpha(&o, rgb) } else { tex::flat(&o, [rgb[0], rgb[1], rgb[2], 255]) }.map_err(|e| format!("{t}: {e}"))?;
                     out.insert(t, b);

@@ -1,12 +1,12 @@
 //! Valve VPK archives: reader (v1/v2, multi-part) and single-file v2 writer.
-use std::{collections::{BTreeMap, HashMap}, fs::File, io::{BufWriter, Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, fs::File, io::{BufWriter, Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}};
 
 pub type Res<T> = Result<T, String>;
 const SIG: u32 = 0x55aa1234;
 const EMBEDDED: u16 = 0x7fff;
 
 #[derive(Clone)]
-struct Entry { archive: u16, offset: u32, len: u32, preload: Vec<u8> }
+struct Entry { crc: u32, archive: u16, offset: u32, len: u32, preload: Vec<u8> }
 
 pub struct Vpk { path: PathBuf, data_start: u64, files: HashMap<String, Entry> }
 
@@ -50,7 +50,7 @@ impl Vpk {
                     let name = s(&mut o)?;
                     if name.is_empty() { break; }
                     let pre = u16at(d, o + 4)? as usize;
-                    let e = Entry { archive: u16at(d, o + 6)?, offset: u32at(d, o + 8)?, len: u32at(d, o + 12)?, preload: d.get(o + 18..o + 18 + pre)?.to_vec() };
+                    let e = Entry { crc: u32at(d, o)?, archive: u16at(d, o + 6)?, offset: u32at(d, o + 8)?, len: u32at(d, o + 12)?, preload: d.get(o + 18..o + 18 + pre)?.to_vec() };
                     o += 18 + pre;
                     let mut p = String::new();
                     if dir != " " { p.push_str(&dir); p.push('/'); }
@@ -66,14 +66,22 @@ impl Vpk {
     pub fn has(&self, n: &str) -> bool { self.files.contains_key(n) }
     pub fn len(&self, n: &str) -> usize { self.files.get(n).map_or(0, |e| e.preload.len() + e.len as usize) }
     pub fn read(&self, n: &str) -> Res<Vec<u8>> { self.read_head(n, usize::MAX) }
+    /// Names the pack by what's in it, so a renamed or moved copy is still recognised.
+    pub fn id(&self) -> String {
+        let mut f: Vec<_> = self.files.iter().collect();
+        f.sort_unstable_by_key(|x| x.0);
+        let mut m = md5::Context::new();
+        for (n, e) in f { m.consume(n); m.consume([0]); m.consume(e.crc.to_le_bytes()); m.consume(((e.preload.len() + e.len as usize) as u32).to_le_bytes()); }
+        format!("{:x}", m.compute())
+    }
+    /// Numbers of the other files this pack keeps its contents in.
+    pub fn parts(&self) -> BTreeSet<u16> { self.files.values().filter(|e| e.archive != EMBEDDED && e.len > 0).map(|e| e.archive).collect() }
+    pub fn part(&self, n: u16) -> PathBuf { self.path.with_file_name(self.path.file_name().unwrap_or_default().to_string_lossy().replace("_dir.vpk", &format!("_{n:03}.vpk"))) }
 
     /// Reads at most `max` bytes, which keeps header-only scans of large models fast.
     pub fn read_head(&self, n: &str, max: usize) -> Res<Vec<u8>> {
         let e = self.files.get(n).ok_or_else(|| format!("{n} is missing from the game files"))?;
-        let (p, off) = if e.archive == EMBEDDED { (self.path.clone(), self.data_start + e.offset as u64) } else {
-            let f = self.path.file_name().unwrap_or_default().to_string_lossy().replace("_dir.vpk", &format!("_{:03}.vpk", e.archive));
-            (self.path.with_file_name(f), e.offset as u64)
-        };
+        let (p, off) = if e.archive == EMBEDDED { (self.path.clone(), self.data_start + e.offset as u64) } else { (self.part(e.archive), e.offset as u64) };
         let mut out = e.preload.clone();
         let want = (e.len as usize).min(max.saturating_sub(out.len()));
         if want > 0 {

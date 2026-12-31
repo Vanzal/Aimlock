@@ -39,7 +39,7 @@ fn layout(d: &[u8]) -> (usize, usize, u8, usize) { (u16::from_le_bytes([d[20], d
 /// Average linear colour and alpha, which the header carries, so the start of the file is enough.
 pub fn average(head: &[u8]) -> Res<[f32; 4]> { let r = Resource::parse(head)?; let d = data(&r)?; Ok(std::array::from_fn(|i| f32::from_le_bytes([d[4 + i * 4], d[5 + i * 4], d[6 + i * 4], d[7 + i * 4]]))) }
 /// Types of the extra records after the header. 1 is a tiny stand-in shown while loading, 3 the source's size, 4 means sizes are compressed one by one.
-fn extras(d: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn extras(d: &[u8]) -> Option<Vec<u8>> {
     let u = |o: usize| Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?) as usize);
     (0..u(36)?).map(|i| d.get(32 + u(32)? + i * 12).copied()).collect()
 }
@@ -96,20 +96,23 @@ pub fn shrink(len: usize, max: usize, read: impl Fn(usize) -> Res<Vec<u8>>) -> R
     Ok(Some(r.build()))
 }
 
+fn alpha_block(px: [u8; 16], out: &mut Vec<u8>) {
+    let (hi, lo) = (*px.iter().max().unwrap(), *px.iter().min().unwrap());
+    out.extend([hi, lo]);
+    let mut bits = 0u64;
+    if hi > lo {
+        for (i, p) in px.iter().enumerate() {
+            let q = ((hi - p) as u32 * 14 / (hi - lo) as u32 + 1) / 2; // 0 = hi .. 7 = lo
+            bits |= (match q { 0 => 0, 7 => 1, x => x as u64 + 1 }) << (3 * i);
+        }
+    }
+    out.extend(&bits.to_le_bytes()[..6]);
+}
+
 fn bc3(w: usize, h: usize, a: &[u8], c: Rgb, out: &mut Vec<u8>) {
     let c565 = ((c[0] as u32 * 31 + 127) / 255) << 11 | ((c[1] as u32 * 63 + 127) / 255) << 5 | (c[2] as u32 * 31 + 127) / 255;
     for by in 0..h.div_ceil(4) { for bx in 0..w.div_ceil(4) {
-        let px: [u8; 16] = std::array::from_fn(|i| a[(by * 4 + i / 4).min(h - 1) * w + (bx * 4 + i % 4).min(w - 1)]);
-        let (hi, lo) = (*px.iter().max().unwrap(), *px.iter().min().unwrap());
-        out.extend([hi, lo]);
-        let mut bits = 0u64;
-        if hi > lo {
-            for (i, p) in px.iter().enumerate() {
-                let q = ((hi - p) as u32 * 14 / (hi - lo) as u32 + 1) / 2; // 0 = hi .. 7 = lo
-                bits |= (match q { 0 => 0, 7 => 1, x => x as u64 + 1 }) << (3 * i);
-            }
-        }
-        out.extend(&bits.to_le_bytes()[..6]);
+        alpha_block(std::array::from_fn(|i| a[(by * 4 + i / 4).min(h - 1) * w + (bx * 4 + i % 4).min(w - 1)]), out);
         out.extend((c565 as u16).to_le_bytes()); out.extend((c565 as u16).to_le_bytes()); out.extend([0; 4]);
     } }
 }
@@ -159,5 +162,263 @@ pub fn sky(orig: &[u8], c: Rgb, brightness: f32) -> Res<Vec<u8>> {
     d[27] = 1;
     r.set(b"DATA", d);
     r.stream = bc6h_flat(l).repeat(6);
+    Ok(r.build())
+}
+
+/// Colour changes made by the skin editor: `hue` in degrees, the others as factors.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(default)]
+pub struct Adjust { pub hue: f32, pub strength: f32, pub brightness: f32 }
+impl Default for Adjust { fn default() -> Self { Adjust { hue: 0., strength: 1., brightness: 1. } } }
+impl Adjust {
+    pub fn is_none(&self) -> bool { *self == Self::default() }
+    /// Changes an sRGB colour from 0 to 1. Turning the hue keeps the largest and smallest channel, so greys stay grey.
+    /// `recolour` in `window/ui/skin.js` draws the preview and must give the same result.
+    pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {
+        let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        let d = hi - lo;
+        let c = if d <= 0. || self.hue == 0. { c } else {
+            let h = if hi == c[0] { (c[1] - c[2]) / d } else if hi == c[1] { (c[2] - c[0]) / d + 2. } else { (c[0] - c[1]) / d + 4. };
+            let h = (h + self.hue / 60.).rem_euclid(6.);
+            [5f32, 3., 1.].map(|n| { let k = (n + h) % 6.; hi - d * k.min(4. - k).clamp(0., 1.) })
+        };
+        let l = c[0] * 0.2125 + c[1] * 0.7154 + c[2] * 0.0721;
+        c.map(|x| ((l + (x - l) * self.strength) * self.brightness).max(0.))
+    }
+    fn bytes(&self, c: Rgb) -> Rgb { self.apply(c.map(|x| x as f32 / 255.)).map(|x| (x * 255. + 0.5) as u8) }
+}
+
+fn to565(c: [f32; 3]) -> [u8; 3] { [(c[0] * 31. / 255. + 0.5) as u8, (c[1] * 63. / 255. + 0.5) as u8, (c[2] * 31. / 255. + 0.5) as u8] }
+fn wide(x: u8, bits: u32) -> u8 { x << (8 - bits) | x >> (2 * bits - 8) }
+fn from565(c: [u8; 3]) -> [f32; 3] { [wide(c[0], 5) as f32, wide(c[1], 6) as f32, wide(c[2], 5) as f32] }
+/// For each value of a channel with 5 or 6 bits, the pair of ends whose one-third mix comes closest. A plain block is off by several steps without this.
+fn mixes(bits: u32) -> &'static [[u8; 2]; 256] {
+    static T: [std::sync::OnceLock<[[u8; 2]; 256]>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    T[bits as usize - 5].get_or_init(|| std::array::from_fn(|v| {
+        let all = (0..1u8 << bits).flat_map(|a| (0..1u8 << bits).map(move |b| [a, b]));
+        // Ends far apart are mixed differently by some graphics cards, so near ones win a tie.
+        all.min_by_key(|[a, b]| ((2 * wide(*a, bits) as i32 + wide(*b, bits) as i32 - 3 * v as i32).abs() * 64) + (*a as i32 - *b as i32).abs()).unwrap()
+    }))
+}
+
+/// Packs 4×4 pixels into two end colours and a step between them for each pixel. Always the kind of block without a see-through step.
+fn colour_block(px: &[Rgb; 16]) -> [u8; 8] {
+    let pack = |mut a: [u8; 3], mut b: [u8; 3], mut idx: u32| {
+        let u = |c: [u8; 3]| (c[0] as u16) << 11 | (c[1] as u16) << 5 | c[2] as u16;
+        if u(a) < u(b) { std::mem::swap(&mut a, &mut b); idx ^= 0x5555_5555; }
+        if u(a) == u(b) { idx = 0; }
+        let mut o = [0; 8];
+        o[..2].copy_from_slice(&u(a).to_le_bytes()); o[2..4].copy_from_slice(&u(b).to_le_bytes()); o[4..].copy_from_slice(&idx.to_le_bytes());
+        o
+    };
+    if px.iter().all(|p| *p == px[0]) {
+        let m = [mixes(5)[px[0][0] as usize], mixes(6)[px[0][1] as usize], mixes(5)[px[0][2] as usize]];
+        return pack(m.map(|x| x[0]), m.map(|x| x[1]), 0xaaaa_aaaa);
+    }
+    let p = px.map(|c| c.map(f32::from));
+    let mean: [f32; 3] = std::array::from_fn(|k| p.iter().map(|c| c[k]).sum::<f32>() / 16.);
+    let mut cov = [[0f32; 3]; 3];
+    for c in &p { for i in 0..3 { for j in 0..3 { cov[i][j] += (c[i] - mean[i]) * (c[j] - mean[j]); } } }
+    // The direction the colours vary most in, by repeated multiplication from the channel that varies most.
+    let mut v = cov[(0..3).max_by(|a, b| cov[*a][*a].total_cmp(&cov[*b][*b])).unwrap()];
+    for _ in 0..4 {
+        let n: [f32; 3] = std::array::from_fn(|i| cov[i][0] * v[0] + cov[i][1] * v[1] + cov[i][2] * v[2]);
+        let l = n[0].abs().max(n[1].abs()).max(n[2].abs());
+        if l > 0. { v = n.map(|x| x / l); }
+    }
+    let l = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-9);
+    let v = v.map(|x| x / l);
+    let at = |c: &[f32; 3]| (0..3).map(|k| (c[k] - mean[k]) * v[k]).sum::<f32>();
+    let (lo, hi) = p.iter().map(at).fold((f32::MAX, f32::MIN), |(a, b), t| (a.min(t), b.max(t)));
+    let mut ends = [hi, lo].map(|t| std::array::from_fn(|k| (mean[k] + v[k] * t).clamp(0., 255.)));
+    let mut best = (f32::MAX, [0; 8]);
+    for _ in 0..3 {
+        let q = ends.map(to565);
+        let (a, b) = (from565(q[0]), from565(q[1]));
+        let mix = |x: f32| std::array::from_fn::<f32, 3, _>(|k| a[k] * x + b[k] * (1. - x));
+        let steps = [a, b, mix(2. / 3.), mix(1. / 3.)];
+        let (mut err, mut idx) = (0., 0u32);
+        // Sums for the least-squares ends that suit these steps best.
+        let (mut aa, mut bb, mut ab, mut ac, mut bc) = (0f32, 0f32, 0f32, [0f32; 3], [0f32; 3]);
+        for (i, c) in p.iter().enumerate() {
+            let far = |s: &[f32; 3]| (c[0] - s[0]) * (c[0] - s[0]) + (c[1] - s[1]) * (c[1] - s[1]) + (c[2] - s[2]) * (c[2] - s[2]);
+            let (mut n, mut e) = (0, far(&steps[0]));
+            for (j, s) in steps.iter().enumerate().skip(1) { let f = far(s); if f < e { (n, e) = (j, f); } }
+            err += e;
+            idx |= (n as u32) << (2 * i);
+            let x = [1., 0., 2. / 3., 1. / 3.][n];
+            aa += x * x; bb += (1. - x) * (1. - x); ab += x * (1. - x);
+            for k in 0..3 { ac[k] += x * c[k]; bc[k] += (1. - x) * c[k]; }
+        }
+        if err >= best.0 { break; }
+        best = (err, pack(q[0], q[1], idx));
+        let det = aa * bb - ab * ab;
+        if det.abs() < 1e-4 { break; }
+        ends = [std::array::from_fn(|k| ((ac[k] * bb - bc[k] * ab) / det).clamp(0., 255.)), std::array::from_fn(|k| ((bc[k] * aa - ac[k] * ab) / det).clamp(0., 255.))];
+    }
+    best.1
+}
+
+/// Compresses a strip of RGBA pixels as BC3: alpha in one half of each block, colour in the other. Edges repeat to fill the last blocks.
+fn bc3_strip(w: usize, h: usize, px: &[[u8; 4]], out: &mut Vec<u8>) {
+    for by in 0..h.div_ceil(4) { for bx in 0..w.div_ceil(4) {
+        let b: [[u8; 4]; 16] = std::array::from_fn(|i| px[(by * 4 + i / 4).min(h - 1) * w + (bx * 4 + i % 4).min(w - 1)]);
+        alpha_block(b.map(|p| p[3]), out);
+        out.extend(colour_block(&b.map(|p| [p[0], p[1], p[2]])));
+    } }
+}
+/// Compresses an RGBA picture as BC3.
+pub fn compress(w: usize, h: usize, px: &[[u8; 4]]) -> Vec<u8> { let mut o = vec![]; bc3_strip(w, h, px, &mut o); o }
+
+const UNKNOWN: &str = "This picture is stored in a way this version doesn't know";
+/// The stored sizes, largest first: width, height and bytes. Cubemaps, arrays and sizes compressed one by one aren't supported.
+fn sizes(r: &Resource) -> Option<Vec<(usize, usize, &[u8])>> {
+    let d = data(r).ok()?;
+    let (w, h, fmt, mips) = layout(d);
+    if d[2] & 0x70 != 0 || d[24..26] != [1, 0] || extras(d)?.contains(&4) { return None; }
+    let mut end = r.stream.len();
+    let mut out = vec![];
+    for m in 0..mips {
+        let (w, h) = ((w >> m).max(1), (h >> m).max(1));
+        // Small sizes come first, so walk back from the end.
+        let a = end.checked_sub(mip_size(fmt, w, h)?)?;
+        out.push((w, h, &r.stream[a..end]));
+        end = a;
+    }
+    (end == 0).then_some(out)
+}
+fn decode(fmt: u8, w: usize, h: usize, s: &[u8]) -> Option<Vec<[u8; 4]>> {
+    if fmt == 4 { return Some(s.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect()); }
+    if fmt == 28 { return Some(s.chunks_exact(4).map(|p| [p[2], p[1], p[0], p[3]]).collect()); }
+    let mut img = vec![0u32; w * h];
+    match fmt { 1 => texture2ddecoder::decode_bc1(s, w, h, &mut img), 2 => texture2ddecoder::decode_bc3(s, w, h, &mut img), 20 => texture2ddecoder::decode_bc7(s, w, h, &mut img), _ => return None }.ok()?;
+    Some(img.into_iter().map(|p| { let [b, g, r, a] = p.to_le_bytes(); [r, g, b, a] }).collect())
+}
+/// Width and height, if `repaint` can change this texture. The start of the file is enough.
+pub fn paintable(head: &[u8]) -> Option<(usize, usize)> {
+    let r = Resource::parse(head).ok()?;
+    let d = data(&r).ok()?;
+    let (w, h, fmt, _) = layout(d);
+    ([1, 2, 4, 20, 28].contains(&fmt) && d[2] & 0x70 == 0 && d[24..26] == [1, 0] && !extras(d)?.contains(&4)).then_some((w, h))
+}
+
+pub fn size(b: &[u8]) -> Res<(usize, usize)> { let r = Resource::parse(b)?; let (w, h, ..) = layout(data(&r)?); Ok((w, h)) }
+
+/// Where the tiny picture shown while loading is kept: 32×32 pixels in BC3, whatever the shape of the real one.
+fn stand_in(d: &[u8]) -> Option<std::ops::Range<usize>> {
+    let u = |o: usize| Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?) as usize);
+    let i = extras(d)?.iter().position(|t| *t == 1)?;
+    let o = 36 + u(32)? + i * 12;
+    let a = o + u(o)?;
+    (u(o + 4)? == 1024 && a + 1024 <= d.len()).then_some(a..a + 1024)
+}
+
+/// Changes the colours of a texture and keeps everything else: its sizes, its alpha, and how the game is told to use it.
+/// The result is BC3, or BC1 if nothing is see-through, because those can be made well without a large encoder.
+pub fn repaint(orig: &[u8], by: &Adjust) -> Res<Vec<u8>> {
+    let mut r = Resource::parse(orig)?;
+    let mut d = data(&r)?.clone();
+    let fmt = d[26];
+    let all = sizes(&r).ok_or(UNKNOWN)?;
+    // A BC1 block whose ends are in this order may have see-through pixels, which the new format can't tell from black.
+    if fmt == 1 && r.stream.chunks_exact(8).any(|b| u16::from_le_bytes([b[0], b[1]]) <= u16::from_le_bytes([b[2], b[3]]) && (0..16).any(|i| b[4 + i / 4] >> (2 * (i % 4)) & 3 == 3)) { return Err(UNKNOWN.into()); }
+    let (block, mut stream, mut mean, mut opaque) = (mip_size(fmt, 1, 1).ok_or(UNKNOWN)?, Vec::with_capacity(r.stream.len() * if fmt == 1 { 2 } else { 1 }), [0f64; 3], true);
+    let plain = fmt == 4 || fmt == 28;
+    for (w, h, s) in all.iter().rev() {
+        let (w, h) = (*w, *h);
+        // The average in the header comes from a small size. All of them have the same one.
+        let small = w.max(h) <= 64 || stream.is_empty();
+        if small { mean = [0.; 3]; }
+        // A strip at a time, because a whole large texture takes 64 MB unpacked and several are done at once.
+        let row = if plain { w * 16 } else { w.div_ceil(4) * block };
+        for (i, strip) in s.chunks(row).enumerate() {
+            let rows = 4.min(h - i * 4);
+            let mut px = decode(fmt, w, rows, strip).ok_or(UNKNOWN)?;
+            for p in &mut px {
+                let c = by.bytes([p[0], p[1], p[2]]);
+                *p = [c[0], c[1], c[2], p[3]];
+                if small { for k in 0..3 { mean[k] += linear(c[k]) as f64 / (w * h) as f64; } }
+                opaque &= p[3] == 255;
+            }
+            match fmt { 4 => stream.extend(px.iter().flatten()), 28 => stream.extend(px.iter().flat_map(|p| [p[2], p[1], p[0], p[3]])), _ => bc3_strip(w, rows, &px, &mut stream) }
+        }
+    }
+    if !plain {
+        d[26] = if opaque { 1 } else { 2 };
+        if opaque { stream = stream.chunks_exact(16).flat_map(|b| &b[8..]).copied().collect(); }
+    }
+    for (i, x) in mean.iter().enumerate() { d[4 + i * 4..8 + i * 4].copy_from_slice(&(*x as f32).to_le_bytes()); }
+    if let Some(at) = stand_in(&d) {
+        let mut px = decode(2, 32, 32, &d[at.clone()]).ok_or(UNKNOWN)?;
+        for p in &mut px { let c = by.bytes([p[0], p[1], p[2]]); *p = [c[0], c[1], c[2], p[3]]; }
+        d[at].copy_from_slice(&compress(32, 32, &px));
+    }
+    r.set(b"DATA", d);
+    r.stream = stream;
+    Ok(r.build())
+}
+
+/// The largest stored size that is at most `max` pixels wide and high, as RGBA. If there is none, the smallest.
+pub fn picture(orig: &[u8], max: usize) -> Res<(usize, usize, Vec<u8>)> {
+    let r = Resource::parse(orig)?;
+    let (w, h, fmt, _) = layout(data(&r)?);
+    // These two hold a whole PNG file.
+    if fmt == 16 || fmt == 18 {
+        let i = image::load_from_memory_with_format(&r.stream, image::ImageFormat::Png).map_err(|_| UNKNOWN)?;
+        let i = if w.max(h) > max { i.thumbnail(max as u32, max as u32) } else { i }.into_rgba8();
+        return Ok((i.width() as usize, i.height() as usize, i.into_raw()));
+    }
+    let all = sizes(&r).ok_or(UNKNOWN)?;
+    let (w, h, s) = *all.iter().find(|s| s.0.max(s.1) <= max).unwrap_or(all.last().unwrap());
+    Ok((w, h, decode(fmt, w, h, s).ok_or(UNKNOWN)?.into_iter().flatten().collect()))
+}
+
+/// Reads a PNG file the user picked.
+pub fn open_png(p: &std::path::Path) -> Res<image::RgbaImage> {
+    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let b = std::fs::read(p).map_err(|e| format!("Can't open {name}: {e}"))?;
+    let bad = || format!("{name} isn't a PNG picture, or it's damaged. Save it as PNG in a picture editor and try again.");
+    let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&b), image::ImageFormat::Png).into_dimensions().map_err(|_| bad())?;
+    // Unpacked for resizing, a larger one would take gigabytes.
+    if w.max(h) > 4096 { return Err(format!("{name} is {w} by {h} pixels. Make it at most 4096 on each side.")); }
+    Ok(image::load_from_memory_with_format(&b, image::ImageFormat::Png).map_err(|_| bad())?.into_rgba8())
+}
+/// Fills `w` by `h` pixels with the middle of a picture.
+pub fn fill(img: &image::RgbaImage, w: usize, h: usize) -> Vec<[u8; 4]> {
+    let (iw, ih, tw, th) = (img.width() as u64, img.height() as u64, w as u64, h as u64);
+    let (cw, ch) = if iw * th > ih * tw { ((ih * tw / th).max(1), ih) } else { (iw, (iw * th / tw).max(1)) };
+    let part = image::imageops::crop_imm(img, ((iw - cw) / 2) as u32, ((ih - ch) / 2) as u32, cw as u32, ch as u32);
+    // Colours count by how solid they are, or the hidden colour of see-through pixels would leave a dark rim.
+    let solid = image::ImageBuffer::<image::Rgba<f32>, Vec<f32>>::from_fn(cw as u32, ch as u32, |x, y| { let p = image::GenericImageView::get_pixel(&*part, x, y).0.map(|v| v as f32 / 255.); image::Rgba([p[0] * p[3], p[1] * p[3], p[2] * p[3], p[3]]) });
+    image::imageops::resize(&solid, w as u32, h as u32, image::imageops::FilterType::Triangle).pixels().map(|p| {
+        let a = p[3].clamp(0., 1.);
+        let c = |x: f32| if a > 0. { ((x / a).clamp(0., 1.) * 255. + 0.5) as u8 } else { 0 };
+        [c(p[0]), c(p[1]), c(p[2]), (a * 255. + 0.5) as u8]
+    }).collect()
+}
+/// Puts a new picture into a copy of one of the game's own, with the same sizes.
+pub fn replace(orig: &[u8], img: &image::RgbaImage) -> Res<Vec<u8>> {
+    let mut r = Resource::parse(orig)?;
+    let mut d = data(&r)?.clone();
+    let (w, h, fmt, mips) = layout(&d);
+    let first = fill(img, w, h);
+    if fmt == 16 {
+        let mut o = std::io::Cursor::new(vec![]);
+        image::RgbaImage::from_raw(w as u32, h as u32, first.iter().flatten().copied().collect()).ok_or(UNKNOWN)?.write_to(&mut o, image::ImageFormat::Png).map_err(|e| format!("Couldn't store the picture: {e}"))?;
+        r.stream = o.into_inner();
+    } else {
+        sizes(&r).ok_or(UNKNOWN)?;
+        // Uncompressed, like most of the game's portraits. The few compressed ones are small.
+        d[26] = 28;
+        r.stream = (0..mips).rev().flat_map(|m| if m == 0 { first.clone() } else { fill(img, (w >> m).max(1), (h >> m).max(1)) }).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    }
+    let mut mean = [0f64; 4];
+    for p in &first { for k in 0..4 { mean[k] += if k < 3 { linear(p[k]) as f64 } else { p[3] as f64 / 255. } / first.len() as f64; } }
+    for (i, x) in mean.iter().enumerate() { d[4 + i * 4..8 + i * 4].copy_from_slice(&(*x as f32).to_le_bytes()); }
+    if let Some(at) = stand_in(&d) {
+        let mid = image::RgbaImage::from_raw(w as u32, h as u32, first.into_iter().flatten().collect()).ok_or(UNKNOWN)?;
+        d[at].copy_from_slice(&compress(32, 32, &image::imageops::resize(&mid, 32, 32, image::imageops::FilterType::Triangle).pixels().map(|p| p.0).collect::<Vec<_>>()));
+    }
+    r.set(b"DATA", d);
     Ok(r.build())
 }
