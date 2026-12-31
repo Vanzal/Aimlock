@@ -2,9 +2,9 @@
 #![windows_subsystem = "windows"]
 // GNU's linker can't read the notes for Microsoft's linker in the WebView2 library, and says so on every build.
 #![cfg_attr(target_env = "gnu", allow(linker_messages))]
-use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, skin::{Edits, Paint, Picture, Skin}, steam, tex::Rgb, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, skin::{Edits, Paint, Picture, Skin}, steam, tex::Rgb, tune, vpk::{self, Vpk}};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
+use std::{collections::{BTreeSet, HashSet}, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
 use tauri::{ipc::Response, window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 #[cfg(all(windows, target_env = "gnu"))]
 mod loader;
@@ -23,6 +23,8 @@ struct State {
     busy: Option<(f32, String)>, note: Option<Note>, hidden: bool, count: u64,
     /// What the skin editor has open: the hero, the mod it starts from, and their files.
     skin: Option<(String, Option<String>, Arc<Skin>)>,
+    /// The commands a copy of Deadlock knows. Reading them takes a moment, so they're kept.
+    names: Option<(PathBuf, Arc<tune::Names>)>,
 }
 /// What the page shows. Views can arrive out of order, so the page keeps the one with the highest `count`.
 #[derive(Clone, Serialize)]
@@ -276,6 +278,44 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
     if moves { steam::ensure_gameinfo(g)?; }
     Ok(done)
 }
+
+// ---- Performance ----
+fn game(app: &AppHandle) -> Res<PathBuf> { state(app).game.clone().ok_or_else(|| "Choose the Deadlock folder first.".into()) }
+/// The FPS settings as they are in the game, after switching to `ids` if the page sends some.
+#[tauri::command(async)]
+fn fps(app: AppHandle, ids: Option<BTreeSet<String>>) -> Res<Vec<tune::Shown>> {
+    let g = game(&app)?;
+    if let Some(ids) = ids {
+        if steam::running() { return Err("Close Deadlock first. FPS settings can't be changed while it's open.".into()); }
+        // Too quick for a progress bar, but nothing else may write gameinfo.gi meanwhile.
+        {
+            let mut s = state(&app);
+            if s.busy.is_some() { return Err("Wait until Aimlock is done with the current job.".into()); }
+            s.busy = Some((0., "Changing FPS settings".into()));
+        }
+        let r = tune::set(&g, &ids);
+        state(&app).busy = None;
+        show(&app);
+        r?;
+    }
+    tune::settings(&g)
+}
+/// The startup commands, after saving `text` if the page sends it.
+#[tauri::command(async)]
+fn autoexec(app: AppHandle, text: Option<String>) -> Res<tune::Autoexec> {
+    let g = game(&app)?;
+    if let Some(t) = text { tune::save_autoexec(&g, &t)?; }
+    tune::autoexec(&g)
+}
+/// The lines of `text`, from 0, that do nothing because Deadlock knows none of their commands.
+#[tauri::command(async)]
+fn unknown(app: AppHandle, text: String) -> Res<Vec<usize>> {
+    let g = game(&app)?;
+    let kept = state(&app).names.as_ref().filter(|n| n.0 == g).map(|n| n.1.clone());
+    let names = match kept { Some(n) => n, None => { let n = Arc::new(tune::Names::read(&g)?); state(&app).names = Some((g, n.clone())); n } };
+    Ok(names.unknown(&text))
+}
+
 #[tauri::command(async)]
 fn choose_sound(window: WebviewWindow) -> Option<String> { rfd::FileDialog::new().set_parent(&window).add_filter("Sounds", &["ogg", "wav", "mp3"]).pick_file().map(|p| p.to_string_lossy().into_owned()) }
 #[tauri::command(async)]
@@ -366,7 +406,7 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
         // The saved pictures of the user's mods, at http://picture.localhost/<name>.
         .register_uri_scheme_protocol("picture", |c, r| {
             let g = state(c.app_handle()).game.clone();

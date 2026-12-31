@@ -13,6 +13,7 @@ If you share the app, share the licences of what it's built with too. This write
 - `src/vpk.rs`, `kv3.rs`, `res.rs`, `tex.rs`, `audio.rs`: the game's file formats
 - `src/pack.rs`: decides which game files change and how
 - `src/steam.rs`: finding the game, addon slots, gameinfo.gi
+- `src/tune.rs`: FPS settings and autoexec.cfg
 - `src/mods.rs`: the mods library
 - `src/crosshair.rs`: crosshair settings and share codes
 - `src/skin.rs`: the skin editor

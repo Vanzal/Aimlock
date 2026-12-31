@@ -76,7 +76,7 @@ pub fn conflicts(citadel: &Path, files: &HashSet<String>) -> Vec<(u32, usize)> {
     packs(citadel).into_iter().filter_map(|(n, p)| { let v = Vpk::open(&p).ok()?; if ours(&v) { return None; } let c = v.names().filter(|x| files.contains(*x)).count(); (c > 0).then_some((n, c)) }).collect()
 }
 
-fn words(l: &str) -> Vec<String> { l.split("//").next().unwrap_or("").split_whitespace().map(|w| w.trim_matches('"').to_ascii_lowercase()).collect() }
+pub(crate) fn words(l: &str) -> Vec<String> { l.split("//").next().unwrap_or("").split_whitespace().map(|w| w.trim_matches('"').to_ascii_lowercase()).collect() }
 
 /// Put in front of the addons line by "Start without mods", so putting the line back leaves the file exactly as it was.
 const OFF: &str = "//aimlock-off ";
@@ -114,17 +114,20 @@ pub fn without_addons(citadel: &Path) -> Res<bool> { edit_gameinfo(citadel, hide
 /// Whether "Start without mods" left addons switched off.
 pub fn addons_hidden(citadel: &Path) -> bool { fs::read(citadel.join("gameinfo.gi")).is_ok_and(|b| b.windows(OFF.len()).any(|w| w == OFF.as_bytes())) }
 
-fn edit_gameinfo(citadel: &Path, edit: fn(&str) -> Res<Option<String>>) -> Res<bool> {
-    let p = citadel.join("gameinfo.gi");
-    let raw = fs::read(&p).map_err(|e| format!("Can't read gameinfo.gi: {e}"))?;
-    // Byte-preserving: the file isn't guaranteed to be UTF-8.
-    let t: String = raw.iter().map(|b| *b as char).collect();
+/// The file, and its text with one character per byte, because it isn't guaranteed to be UTF-8.
+pub(crate) fn gameinfo(citadel: &Path) -> Res<(Vec<u8>, String)> {
+    let raw = fs::read(citadel.join("gameinfo.gi")).map_err(|e| format!("Can't read gameinfo.gi: {e}"))?;
+    let t = raw.iter().map(|b| *b as char).collect();
+    Ok((raw, t))
+}
+pub(crate) fn edit_gameinfo(citadel: &Path, edit: impl Fn(&str) -> Res<Option<String>>) -> Res<bool> {
+    let (raw, t) = gameinfo(citadel)?;
     let Some(n) = edit(&t)? else { return Ok(false) };
     let io = |e: std::io::Error| format!("Can't update gameinfo.gi: {e}");
     let put = |to: &Path, b: &[u8]| { let tmp = citadel.join("gameinfo.gi.aimlock-tmp"); fs::write(&tmp, b).and_then(|_| fs::rename(&tmp, to)).map_err(io) };
     let backup = citadel.join("gameinfo.gi.aimlock-backup");
     if !backup.exists() || !t.lines().any(|l| l.starts_with(OFF) || is_addons(&words(l))) { put(&backup, &raw)?; }
-    put(&p, &n.chars().map(|c| c as u8).collect::<Vec<_>>())?;
+    put(&citadel.join("gameinfo.gi"), &n.chars().map(|c| c as u8).collect::<Vec<_>>())?;
     Ok(true)
 }
 

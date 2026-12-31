@@ -1,7 +1,7 @@
 {
   "productName": "Aimlock",
   "identifier": "io.github.vanzal.aimlock",
-  "build": { "frontendDist": ["ui/index.html", "ui/style.css", "ui/scene.js", "ui/mods.js", "ui/store.js", "ui/skin.js", "ui/stats.js", "ui/app.js", "../assets/icon.png"] },
+  "build": { "frontendDist": ["ui/index.html", "ui/style.css", "ui/scene.js", "ui/mods.js", "ui/store.js", "ui/skin.js", "ui/stats.js", "ui/tune.js", "ui/app.js", "../assets/icon.png"] },
   "app": {
     "withGlobalTauri": true,
     "windows": [],
