@@ -1,5 +1,5 @@
 Aimlock 1.0.0
-Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, Stats and the update check need internet. Windows 10/11.
+Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, Stats, the update check and the pictures of mods you bring over need internet. Windows 10/11.
 
 HOW TO USE
 1. Close Deadlock.
@@ -33,7 +33,7 @@ GOOD TO KNOW
 - Skin editor starts from a hero's normal look or a skin you have. Change its colours, portraits and sounds, and save it as a new mod. The skin you start from is never changed. Pictures must be PNG. Parts a hero shares with another keep their colours.
 - Stats shows a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards. It comes from deadlock-api.com, a community site, and is only fetched when you open the page or click something on it. Some players and matches may be missing.
 - Mods that are off are kept in the "aimlock" folder next to Deadlock's addons folder. Aimlock moves and renames mods but never changes what's inside them. Delete removes a mod for good.
-- Mods from Deadlock Mod Manager and CompLock show up locked. "Bring them over" lets Aimlock look after the ones from Deadlock Mod Manager.
+- Mods from Deadlock Mod Manager and CompLock show up locked. "Bring them over" lets Aimlock look after the ones from Deadlock Mod Manager, and gets their pictures from GameBanana.
 - "Start without mods" switches every mod off for that game, Aimlock's look included. "Start Deadlock" switches them on again.
 - To update Aimlock, run the newer Aimlock-Setup.exe. Your settings stay. To uninstall it, use Installed apps (Apps & features on Windows 10) in Windows' settings.
 - Uninstalling leaves Deadlock as it is, with your mods, Aimlock's look and any FPS settings. To take those out too, first use "Remove pack", "Game default" on the Performance page and the Mods library.

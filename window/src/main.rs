@@ -275,7 +275,11 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
         Job::Delete(id) => mods::delete(g, &id).map(|_| "Mod deleted.".into()),
         Job::Rename(id, name) => mods::rename(g, &id, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
-        Job::BringOver => mods::bring_over(g).map(|n| format!("Brought over {n} packs. From now on, change them here and not in Deadlock Mod Manager.")),
+        Job::BringOver => mods::bring_over(g).map(|n| {
+            // Without them the mods seem to lose the pictures they had in the other program. They're wanted, not needed, so being offline is fine.
+            let _ = mods::pictures(g);
+            format!("Brought over {n} packs. From now on, change them here and not in Deadlock Mod Manager.")
+        }),
         Job::Pictures => mods::pictures(g).map(|_| String::new()),
     }?;
     if moves { steam::ensure_gameinfo(g)?; }
