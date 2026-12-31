@@ -7,4 +7,5 @@ pub mod res;
 pub mod skin;
 pub mod steam;
 pub mod tex;
+pub mod tune;
 pub mod vpk;

@@ -1,4 +1,4 @@
-use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, mods, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, skin::{Edits, Side, Skin}, steam, tex::{self, Adjust}, vpk::{self, Vpk}};
+use aimlock::{audio, crosshair::Crosshair, kv3::{self, V}, mods, pack::{Comp, Config, Detail, Game, MapTheme, Sky}, res::{self, Resource}, skin::{Edits, Side, Skin}, steam, tex::{self, Adjust}, tune, vpk::{self, Vpk}};
 use std::path::Path;
 
 fn game() -> Option<Vpk> { Vpk::open(Path::new(&std::env::var("AIMLOCK_GAME").ok()?)).ok() }
@@ -130,6 +130,74 @@ fn gameinfo_gets_addons_once() {
         let off = real.lines().filter(|l| !l.contains("citadel/addons")).collect::<Vec<_>>().join("\n");
         assert!(steam::patch_gameinfo(&off).unwrap().unwrap().contains("citadel/addons"));
     }
+}
+
+#[test]
+fn fps_settings_leave_the_rest_of_gameinfo_alone() {
+    let ids = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<std::collections::BTreeSet<_>>();
+    let all = ids(&tune::SETTINGS.iter().map(|s| s.id).collect::<Vec<_>>());
+    for eol in ["\n", "\r\n"] {
+        let t = "\"GameInfo\"\n{\n\tFileSystem\n\t{\n\t\t// Deadlock Mod Manager - Start\n\t\t// Deadlock Mod Manager - End\n\t}\n\tConVars\n\t{\n\t\t// CompLock Pack Builder\n\t\t\"r_grass_quality\" \"0\"\n\t\t\"rope_collide\" \"0\"\n\t\t// \"cl_disable_ragdolls\" \"true\"\n\t\t\"rate\"\n\t\t{\n\t\t\t\"min\" \"98304\"\n\t\t}\n\t}\n\tAfter\n\t{\n\t}\n}\n".replace('\n', eol);
+        let state = |t: &str, id: &str| { let s = tune::shown(t).unwrap().into_iter().find(|s| s.id == id).unwrap(); (s.on, s.owner) };
+        assert_eq!((state(&t, "grass"), state(&t, "ropes"), state(&t, "bodies")), ((false, Some("CompLock")), (false, None), (false, None)));
+        let n = tune::patch(&t, &all).unwrap().unwrap();
+        // Written once each, inside ConVars, and never over another tool's line.
+        for (k, times) in [("r_grass_quality", 1), ("rope_collide", 1), ("rope_subdiv", 1), ("r_morphing_enabled", 1)] { assert_eq!(n.matches(&format!("\"{k}\"")).count(), times, "{k}"); }
+        let at = n.find("rope_subdiv").unwrap();
+        assert!(at > n.find("98304").unwrap() && at < n.find("After").unwrap());
+        assert_eq!(n.matches('\n').count(), n.matches(eol).count());
+        assert_eq!((state(&n, "ropes"), state(&n, "bodies"), state(&n, "grass")), ((true, None), (true, None), (false, Some("CompLock"))));
+        assert_eq!(tune::patch(&n, &all).unwrap(), None);
+        // Fewer settings, then none, which leaves the file as it was.
+        let few = tune::patch(&n, &ids(&["fog"])).unwrap().unwrap();
+        assert_eq!((state(&few, "fog").0, state(&few, "ropes").0), (true, false));
+        assert_eq!(tune::patch(&few, &ids(&[])).unwrap().unwrap(), t);
+        assert_eq!(tune::patch(&t, &ids(&["grass", "not-a-setting"])).unwrap(), None);
+        let half = n.lines().filter(|l| !l.contains("settings - end")).collect::<Vec<_>>().join("\n");
+        assert!(tune::patch(&half, &all).is_err() && tune::shown(&half).is_err());
+    }
+    assert!(tune::patch("\"GameInfo\"\n{\n}\n", &all).is_err() && tune::patch("ConVars\n{\n", &all).is_err());
+    let Ok(g) = std::env::var("AIMLOCK_GAME") else { return };
+    let citadel = Path::new(&g).parent().unwrap();
+    let real: String = std::fs::read(citadel.join("gameinfo.gi")).unwrap().iter().map(|b| *b as char).collect();
+    let bare = tune::patch(&real, &ids(&[])).unwrap().unwrap_or(real);
+    let n = tune::patch(&bare, &all).unwrap().unwrap();
+    assert!(tune::shown(&n).unwrap().iter().all(|s| s.on != s.owner.is_some()));
+    assert_eq!(tune::patch(&n, &ids(&[])).unwrap().unwrap(), bare);
+}
+
+#[test]
+fn autoexec_keeps_the_first_file_and_its_line_ends() {
+    let d = std::env::temp_dir().join("aimlock_autoexec"); let _ = std::fs::remove_dir_all(&d);
+    let p = d.join("cfg").join("autoexec.cfg");
+    let new = || { let a = tune::autoexec(&d).unwrap(); (a.text, a.old) };
+    assert_eq!(new(), (String::new(), None));
+    tune::save_autoexec(&d, "fps_max 0\n").unwrap();
+    assert_eq!((std::fs::read_to_string(&p).unwrap(), new().1), ("fps_max 0\r\n".into(), None));
+    std::fs::write(&p, "a 1\nb 2\n").unwrap();
+    for t in ["a 2\n", "a 3\r\nb 4"] { tune::save_autoexec(&d, t).unwrap(); }
+    assert_eq!(new(), ("a 3\nb 4".into(), Some("a 1\nb 2\n".into())));
+    std::fs::write(&p, [b'/', b'/', 0xe9]).unwrap();
+    assert!(tune::autoexec(&d).is_err() && tune::save_autoexec(&d, "x").is_err());
+    assert_eq!(std::fs::read(&p).unwrap(), [b'/', b'/', 0xe9]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn autoexec_lines_deadlock_doesnt_know_are_found() {
+    let d = std::env::temp_dir().join("aimlock_names"); let _ = std::fs::remove_dir_all(&d);
+    let bin = d.join("citadel").join("bin").join("win64"); std::fs::create_dir_all(&bin).unwrap();
+    assert!(tune::Names::read(&d.join("citadel")).is_err());
+    std::fs::write(bin.join("client.dll"), b"\0fps_max\0\xff\x01bind\0alias\0attack\0ConVars\0Volume\0").unwrap();
+    let n = tune::Names::read(&d.join("citadel")).unwrap();
+    let t = "\u{feff}FPS_MAX \"0\" // gone 1\nold_thing 1\n// old_thing\n\nbind \"x\" \"gone; +attack\"\n\"gone\" 1; volume 1\ngone 1; old_thing 2\nConVars\n{\nalias go \"gone\"\ngo\n+attack\n}\nfps_maxx 1";
+    assert_eq!(n.unknown(t), [1, 6, 7, 8, 12, 13]);
+    std::fs::remove_dir_all(&d).unwrap();
+    let Ok(g) = std::env::var("AIMLOCK_GAME") else { return };
+    let time = std::time::Instant::now();
+    let n = tune::Names::read(Path::new(&g).parent().unwrap()).unwrap();
+    println!("names read in {:?}", time.elapsed());
+    assert_eq!(n.unknown("fps_max 0\nfps_max_ui 1\ncl_showfps 1\nengine_no_focus_sleep 0\nsnd_mute_losefocus 1\ncl_hud_telemetry_frametime_show 2\ncl_hud_telemetry_ping_show 2\nbind x y\nexec z\nmat_queue_mode_nope 2"), [9]);
 }
 
 #[test]

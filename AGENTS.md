@@ -10,7 +10,7 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 
 ## Rules that must not break
 
-1. **Never modify Valve's files.** Open `pak01_*.vpk` and map files read-only. The one exception is `gameinfo.gi`, which `steam::ensure_gameinfo` edits only when addons are switched off, after writing a backup.
+1. **Never modify Valve's files.** Open `pak01_*.vpk` and map files read-only. The one exception is `gameinfo.gi`, and only through `steam::edit_gameinfo`, which writes a backup first. It switches addons on or off, and holds the FPS settings the player picked between two marker comments. Lines from Valve or other tools stay as they are.
 2. **Never change what's inside another mod's pack.** Only a pack containing `aimlock.json` (or the old `deadtint.json`) is ours. Overwrite and remove it only through `steam::target` and `steam::installed`. Other packs are moved, renamed or deleted only by `src/mods.rs`, only when the user asks, and never while Deadlock runs. Packs another mod manager looks after stay locked until the user brings them over.
 3. **Always build from the installed game.** Don't embed game files, or cache them between runs. A Deadlock update must only require applying again.
 4. **Never commit game files, built packs or user sounds.** `.gitignore` covers `*.vpk` and `*.exe`, but check `git status` for extracted `*_c` files.
@@ -33,11 +33,13 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
 | `src/mods.rs` | The mods library: lists, adds, orders, switches and deletes other mods' packs |
 | `src/skin.rs` | The skin editor: finds a hero's textures, portraits and sounds in the game or a mod, and builds a new pack |
+| `src/tune.rs` | The Performance page: FPS settings in `gameinfo.gi`, `autoexec.cfg`, and which commands Deadlock knows |
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect`, `licences` |
 | `window/src/main.rs` | The window (Tauri): settings file, game folder, worker threads and the commands the page calls. No file format logic here |
 | `window/src/loader.rs` | Builds Microsoft's WebView2 loader into the app, so no DLL has to sit beside it |
-| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `scene.js` is the street sketch (drawn shapes only, no game art), `style.css` the look |
+| `window/setup.iss` | The setup, made with Inno Setup. `setup-test.ps1` installs, updates and removes it on GitHub's machine |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `stats.js` Stats, `tune.js` Performance, `scene.js` is the street sketch (drawn shapes only, no game art), `style.css` the look |
 | `tests/engine.rs` | All tests |
 
 Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. `make` in `window/src/main.rs` does this, and tells the page through the `state` and `note` events.
@@ -83,6 +85,8 @@ The window's `build.rs` needs `windres`. The engine and its tools also compile o
 
 **Stats.** `window/ui/stats.js` asks deadlock-api.com only while its page is open. Each answer is kept with the player, search or match that asked for it, so a late one can't show under another name. Never pass `force_refetch`. Answers stay in memory; only the chosen player's number and name are saved.
 
+**Performance.** The settings are `SETTINGS` in `tune.rs`, written to the `ConVars` section of `gameinfo.gi`, because Deadlock ignores most of them in `autoexec.cfg`. A name another tool already set there is skipped and shown as theirs. `Config::fps` remembers the picks, so the page can offer them again after a game update wipes the file. New ones must exist in the game, not be `gameinfo_cannot_override`, not be in Deadlock's own video settings, and never show anything the game hides, like outlines or a wider view. Unknown startup commands are found by looking for their names in the game's own programs, so there's no list to keep up to date. A known name can still be one Deadlock ignores.
+
 **Store and Hero skins.** The page asks GameBanana's public API for lists and details. `mods::download` fetches the file itself with the `curl.exe` in Windows, picks up where it stopped when the server hangs up, and refuses one that GameBanana's virus scan hasn't cleared or whose checksum doesn't match. Sounds are numbered separately from mods, so an id always travels with its `sound` flag. An update is a file newer than every file the mod had when it was downloaded, and replaces all packs that came from the same download. `Mod/Multi` refuses the whole list if one mod was taken down, so `updates` drops that one and asks again. Hero skins wears a skin by moving its pack to the front, see `dress`. Pictures GameBanana covers stay covered unless the user asks.
 
 **Skin editor.** `Skin::build` copies the source pack without mod programs' labels and lays the changes on top, so the source is only ever read. `tex::repaint` recolours every stored size, keeps alpha and the header, and writes BC3 or BC1. Files another hero uses, or in another hero's folder, are left alone. `Adjust::apply` and `recolour` in `skin.js` must give the same result, or the preview lies.
@@ -122,7 +126,7 @@ The window's `build.rs` needs `windres`. The engine and its tools also compile o
 - No compiler warnings.
 - Comments explain why, not what.
 - Interface text uses British spelling ("colour"), plain words and sentence case. Errors say what went wrong and what to do next.
-- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml`.
+- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml`, `README.txt` and `README.md`.
 - Changed dependencies: run `licences`. It stops if a library came without its licence.
 - The licence is MITNC-1.1, in `LICENSE`. Don't change its text, and don't add code or dependencies whose licence conflicts with it, such as the GPL.
 - Keep the name, logo and look original. Don't copy code or assets from other mod tools.

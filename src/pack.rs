@@ -45,16 +45,18 @@ pub struct Config {
     pub gun: f32, pub head: Hit, pub body: Hit, pub kill: Hit, pub game: String,
     /// Only kept here with the other settings. It reaches Deadlock as a code, not in the pack.
     pub crosshair: Crosshair,
+    /// The FPS settings the player picked, by `Setting::id`. They go in gameinfo.gi, which a game update puts back to normal.
+    pub fps: BTreeSet<String>,
 }
 impl Default for Config {
-    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), plain: BTreeSet::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default() } }
+    fn default() -> Self { Config { recolour: true, colour: [0, 255, 0], heroes: BTreeMap::new(), plain: BTreeSet::new(), presets: vec![], map: MapTheme::Game, map_custom: [120, 140, 170], sky: Sky::Game, sky_custom: [20, 30, 70], comp: Comp::Off, detail: Detail::Game, detail_heroes: false, gun: 1., head: Hit::default(), body: Hit::default(), kill: Hit::default(), game: String::new(), crosshair: Crosshair::default(), fps: BTreeSet::new() } }
 }
 impl Config {
     /// Comp mode colours heroes either way, and picks the map and sky itself. The player's own choices stay saved for when it's off.
     pub fn paints_heroes(&self) -> bool { self.recolour || self.comp != Comp::Off }
     pub fn map_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.map.colour(self.map_custom) } else { None } }
     pub fn sky_colour(&self) -> Option<Rgb> { if self.comp == Comp::Off { self.sky.colour(self.sky_custom) } else { Some([0; 3]) } }
-    /// Whether both build the same pack. Saved colours and the crosshair aren't in it.
+    /// Whether both build the same pack. Saved colours, the crosshair and the FPS settings aren't in it.
     pub fn same_pack(&self, o: &Config) -> bool {
         let made = |c: &Config| (c.paints_heroes(), c.colour, c.comp, c.map_colour(), c.sky_colour(), c.detail, c.detail != Detail::Game && c.detail_heroes, c.gun);
         made(self) == made(o) && self.heroes == o.heroes && self.plain == o.plain && [&self.head, &self.body, &self.kill] == [&o.head, &o.body, &o.kill]
