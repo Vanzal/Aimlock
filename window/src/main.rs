@@ -226,7 +226,7 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 
 /// Something to do to the mods. `Add` without files asks for some.
 #[derive(Deserialize)]
-enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver, Pictures }
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(String), Rename(String, String), Profile(String, bool), BringOver(bool), Pictures(bool) }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
 fn begin(app: &AppHandle, words: &str) -> Res<()> {
@@ -250,7 +250,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
         j => j,
     };
     if let Some(job) = job {
-        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", Job::Pictures => "Getting pictures", _ => "Updating your mods" })?;
+        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", Job::Pictures(_) => "Getting pictures", _ => "Updating your mods" })?;
         let r = change(&app, &g, job);
         end(&app);
         match r? { t if t.is_empty() => {} t => say(&app, t, "ok") }
@@ -260,7 +260,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
     Ok(Mods { list, profiles })
 }
 fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
-    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver | Job::Pictures);
+    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver(_) | Job::Pictures(_));
     if moves && steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
     let done = match job {
         Job::Arrange(want) => mods::arrange(g, &want).map(|_| String::new()),
@@ -271,16 +271,16 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
             }
             Ok(if files.len() == 1 { format!("Added {}.", file_name(&files[0])) } else { format!("Added {} mods.", files.len()) })
         }
-        Job::Download { id, file, sound, replace } => mods::download(g, id, file, sound, replace.as_deref(), &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
+        Job::Download { id, file, sound, replace, bare } => mods::download(g, id, file, sound, replace.as_deref(), bare, &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
         Job::Delete(id) => mods::delete(g, &id).map(|_| "Mod deleted.".into()),
         Job::Rename(id, name) => mods::rename(g, &id, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
-        Job::BringOver => mods::bring_over(g).map(|n| {
+        Job::BringOver(bare) => mods::bring_over(g).map(|n| {
             // Without them the mods seem to lose the pictures they had in the other program. They're wanted, not needed, so being offline is fine.
-            let _ = mods::pictures(g);
+            let _ = mods::pictures(g, bare);
             format!("Brought over {n} packs. From now on, change them here and not in Deadlock Mod Manager.")
         }),
-        Job::Pictures => mods::pictures(g).map(|_| String::new()),
+        Job::Pictures(bare) => mods::pictures(g, bare).map(|_| String::new()),
     }?;
     if moves { steam::ensure_gameinfo(g)?; }
     Ok(done)

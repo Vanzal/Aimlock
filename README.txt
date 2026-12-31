@@ -1,5 +1,5 @@
 Aimlock 1.0.0
-Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, Stats, the update check and the pictures of mods you bring over need internet. Windows 10/11.
+Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, Stats, the update check and getting mod pictures need internet. Windows 10/11.
 
 HOW TO USE
 1. Close Deadlock.
@@ -30,6 +30,7 @@ GOOD TO KNOW
 - The same page edits autoexec.cfg, the commands Deadlock runs when it starts. It points out lines Deadlock doesn't know. The file you had before is kept as autoexec.cfg.aimlock-backup.
 - The Mods library page looks after your other mods. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them earlier or later. Where two mods change the same thing, the one that comes first wins, and the Conflicts tab shows which mods those are. "Check for updates" also gets the pictures of your GameBanana mods. Close Deadlock first. Older versions of Windows can't open .7z and .rar files. If yours can't, unpack the file with a program like 7-Zip and add the .vpk file inside.
 - Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Its hero portraits come from deadlock-api.com. Files that GameBanana's virus scan hasn't cleared are refused. "Check for updates" is on the Mods library page.
+- Pictures their authors marked as sensitive are hidden. "Show sensitive pictures" in the Store, or on the Pack and game folder page, shows them everywhere in Aimlock.
 - Skin editor starts from a hero's normal look or a skin you have. Change its colours, portraits and sounds, and save it as a new mod. The skin you start from is never changed. Pictures must be PNG. Parts a hero shares with another keep their colours.
 - Stats shows a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards. It comes from deadlock-api.com, a community site, and is only fetched when you open the page or click something on it. Some players and matches may be missing.
 - Mods that are off are kept in the "aimlock" folder next to Deadlock's addons folder. Aimlock moves and renames mods but never changes what's inside them. Delete removes a mod for good.

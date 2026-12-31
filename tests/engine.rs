@@ -283,9 +283,13 @@ fn mods_turn_on_off_and_change_order() {
     std::fs::write(shots.join("mod-7"), b"picture").unwrap();
     assert_eq!(list().iter().filter(|i| i.picture.as_deref() == Some("mod-7")).count(), 3);
     assert_eq!(mods::picture(&d, "mod-7").unwrap(), b"picture");
+    // A sensitive one keeps its mark, so the page can hide it.
+    std::fs::write(shots.join("mod-7-covered"), b"covered").unwrap();
+    assert!(list().iter().filter(|i| i.from == from(2)).all(|i| i.picture.as_deref() == Some("mod-7-covered")));
+    assert_eq!(mods::picture(&d, "mod-7-covered").unwrap(), b"covered");
     for n in ["", "mod-8", "../library.json", "..\\library.json", "C:mod-7"] { assert!(mods::picture(&d, n).is_none(), "{n}"); }
     for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file(), "{left}"); mods::delete(&d, i).unwrap(); }
-    assert!(!shots.join("mod-7").exists());
+    assert!(!shots.join("mod-7").exists() && !shots.join("mod-7-covered").exists());
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
     assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
     assert!(!d.join("aimlock/unpacking").exists());

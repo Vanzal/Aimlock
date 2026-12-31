@@ -38,9 +38,9 @@ async function mods(job = null) {
   (b?.disabled ? b.parentElement.querySelector('button:enabled') : b)?.focus({ preventScroll: true });
 }
 // ---- Drawing ----
-const face = m => m.picture ? `http://picture.localhost/${m.picture}` : '';
+const face = m => m.picture && (bare || !m.picture.endsWith('-covered')) ? `http://picture.localhost/${m.picture}` : '';
 const TILE = { Skins: 'Hero skins', Sounds: 'Sounds', HUD: 'Crosshair', Map: 'Map and sky' };
-const modPic = m => m.picture ? `<img src="${esc(face(m))}" alt="" loading="lazy">` : `<span class="none">${icon(m.id === 'look' ? 'Heroes' : TILE[m.kinds[0]] || 'Mods library')}</span>`;
+const modPic = m => face(m) ? `<img src="${esc(face(m))}" alt="" loading="lazy">` : `<span class="none">${icon(m.id === 'look' ? 'Heroes' : TILE[m.kinds[0]] || 'Mods library')}</span>`;
 const lostTo = m => m.loses.map(([id, n]) => `${lib.list.find(x => x.id === id).name} (${files(n)})`);
 const lostWords = m => m.loses.length ? `<small class="warn" title="${esc(lostTo(m).join('\n'))}">Partly replaced by ${esc(few(lostTo(m)))}.</small>` : '';
 const keeper = m => !m.owner ? '' : /Aimlock|CompLock|Manager/.test(m.owner) ? `Looked after by ${m.owner}` : m.owner;
@@ -94,7 +94,7 @@ async function shift(id, by) {
 const typed = { profile: v => { called = v; render(); }, modq: v => { sift.q = v; render(); }, modhero: v => { sift.hero = v; render(); }, modkind: v => { sift.kind = v; render(); } };
 const modActs = {
   plain: () => invoke('start_deadlock', { plain: true }),
-  modadd: () => mods({ Add: [] }), modbring: () => mods('BringOver'),
+  modadd: () => mods({ Add: [] }), modbring: () => mods({ BringOver: bare }),
   modon: id => { const l = onIds(); return mods({ Arrange: l.includes(id) ? l.filter(x => x !== id) : [...l, id] }); },
   modup: id => shift(id, -1), moddown: id => shift(id, 1),
   modtab: v => { sift.tab = v; render(); }, modview: v => { sift.list = !!v; localStorage.modlist = v ? '1' : '0'; render(); },

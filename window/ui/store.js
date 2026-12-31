@@ -7,7 +7,9 @@ const SORTS = [['', 'Popular now'], ['Generic_MostLiked', 'Most liked'], ['Gener
 const shop = { q: '', cat: '', sort: '', page: 1, n: 0, list: null, error: '', mod: null, from: '', y: 0, old: '' };
 // The hero on the Hero skins page, that hero's skins in the Store, and GameBanana's number for each hero.
 let wearer = '', rack = { list: null, error: '' }, tags = null, asked = 0, typing = 0;
+// Whether pictures marked as sensitive show, here and in the library.
 let bare = localStorage.bare === '1';
+const bareSwitch = () => toggle('Show sensitive pictures', 'bare', bare);
 
 async function gb(path, raw) {
   let r;
@@ -52,7 +54,7 @@ async function open(id, sound, old = '') {
   shop.mod = { id, sound, ...m }; render();
 }
 async function install(id, file, sound, old) {
-  await mods({ Download: { id, file, sound, replace: old || null } });
+  await mods({ Download: { id, file, sound, replace: old || null, bare } });
   const got = lib?.list.filter(m => isOn(m) && m.from?.file === file && m.from.sound === sound) || [];
   if (lib?.list.some(m => m.from?.file === file)) delete fresh[old];
   // A new skin is put on, or the player's own colours would cover it. Other parts of the same mod stay on with it.
@@ -90,7 +92,7 @@ async function updates() {
       ids = ids.slice(50);
     }
   }
-  if (lib.list.some(m => m.from && !m.picture)) await mods('Pictures');
+  if (lib.list.some(m => m.from && !m.picture)) await mods({ Pictures: bare });
   const n = Object.keys(fresh).length;
   say(n ? `${n === 1 ? '1 pack has' : `${n} packs have`} an update.` : 'Your mods are up to date.', n ? 'plain' : 'ok');
   render();
@@ -174,7 +176,7 @@ Object.assign(modPages, {
     if (shop.mod) return modPage(shop.mod);
     const narrow = shop.cat || shop.q.trim(), pages = Math.ceil(shop.n / PER);
     const kinds = [...KINDS, ...(tags || []).map(([id, n]) => [id, `Skins: ${n}`])], sorts = narrow ? SORTS.slice(1) : SORTS;
-    return `<div class="row"><h1>Store</h1><span class="sp"></span>${toggle('Show sensitive pictures', 'bare', bare)}</div><p class="sub">Mods made by the community, from gamebanana.com. Aimlock only goes online here, in Hero skins, in Stats and when you check for updates or bring mods over.</p>
+    return `<div class="row"><h1>Store</h1><span class="sp"></span>${bareSwitch()}</div><p class="sub">Mods made by the community, from gamebanana.com. Aimlock only goes online here, in Hero skins, in Stats and when you check for updates, bring mods over or switch on sensitive pictures.</p>
 <div class="row"><input type="text" id="search" data-in="search" value="${esc(shop.q)}" placeholder="Search by name" aria-label="Search by name" maxlength="60" spellcheck="false">${choice('kind', 'Kind', kinds, shop.cat)}${choice('sort', 'Order', sorts, shop.sort || (narrow ? 'Generic_MostLiked' : ''))}</div>
 ${shop.error ? failedBox(shop.error, 'retry') : !shop.list ? '<p class="sub">Asking GameBanana…</p>' : shop.list.length ? goods(shop.list) : '<p class="sub">Nothing found. Try fewer or other words.</p>'}
 ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><button class="btn" data-do="turn" data-v="-1" ${shop.page > 1 ? '' : 'disabled'}>Previous</button><span class="quiet">Page ${shop.page} of ${pages}</span><button class="btn" data-do="turn" data-v="1" ${shop.page < pages ? '' : 'disabled'}>Next</button></div>` : ''}`;
@@ -186,7 +188,7 @@ ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><but
     return `${top}<p class="sub">Pick a hero, then the skin to wear. Only you see it, and it covers your own colours on that hero. Close Deadlock before you change anything.</p>
 <div class="chips tight">${st.heroes.map(([id, n]) => { const w = skins(id).filter(isOn).length; return `<button class="chip" data-do="wearer" data-v="${esc(id)}" aria-pressed="${id === wearer}">${portraits ? `<img class="face" ${portraits[id] ? `src="${esc(portraits[id])}"` : ''} alt="">` : ''}${esc(n)}${w ? '<i class="dot" title="Wears a skin"></i>' : ''}</button>`; }).join('')}</div>
 <div class="row above"><h3>${esc(heroName(wearer))} in your library</h3></div>
-${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
+${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || bare && m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
 <div class="row"><h3>More for ${esc(heroName(wearer))}</h3><button class="btn" data-do="more">See all in the Store</button></div>
 ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">Asking GameBanana…</p>' : rack.list.length ? goods(rack.list) : '<p class="sub">Nobody has made one yet.</p>'}`;
   },
@@ -203,7 +205,7 @@ Object.assign(modActs, {
   look: (v, d) => open(+v, !!d.sound), again: () => open(shop.mod.id, shop.mod.sound, shop.old), page: () => invoke('open_page', { id: shop.mod.id, sound: shop.mod.sound }),
   shopback: () => { shop.mod = null; page = shop.from; render(); $('#main').scrollTop = shop.y; if (page === 'Store' && !shop.list) return find(); },
   get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => find(shop.page), turn: v => find(shop.page + +v), rehang: hang,
-  bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); },
+  bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
   updates, update: id => { const f = lib.list.find(m => m.id === id).from; return fresh[id] ? install(f.id, fresh[id], f.sound, id) : open(f.id, f.sound, id); },
   wearer: v => { wearer = v; return hang(); }, more: () => { shop.cat = tagOf(wearer) || SKINS; shop.q = tagOf(wearer) ? '' : heroName(wearer); shop.sort = ''; shop.list = null; go('Store'); },
   wear: v => wear([wearer], v ? [v] : []),
