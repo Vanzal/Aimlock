@@ -3,7 +3,7 @@ Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins,
 
 HOW TO USE
 1. Close Deadlock.
-2. Run aimlock.exe. It finds Deadlock through Steam. If it can't, open the Pack and game folder page and choose the Deadlock folder.
+2. Run Aimlock-Setup.exe, then open Aimlock from the Start menu. If you'd rather not install anything, run aimlock.exe by itself. Aimlock finds Deadlock through Steam. If it can't, open the Pack and game folder page and choose the Deadlock folder.
 3. Pick your colours, map, sky, texture detail and sounds, or switch on comp mode.
 4. Click Apply, then Start Deadlock. After that first time, the button says Apply changes.
 5. For a crosshair, design one on the Crosshair page and click Copy code. In Deadlock, open Settings, Game, Reticle and click "Paste & apply code".
@@ -35,7 +35,9 @@ GOOD TO KNOW
 - Mods that are off are kept in the "aimlock" folder next to Deadlock's addons folder. Aimlock moves and renames mods but never changes what's inside them. Delete removes a mod for good.
 - Mods from Deadlock Mod Manager and CompLock show up locked. "Bring them over" lets Aimlock look after the ones from Deadlock Mod Manager.
 - "Start without mods" switches every mod off for that game, Aimlock's look included. "Start Deadlock" switches them on again.
-- Windows may warn about an unknown publisher, because the app isn't signed.
+- To update Aimlock, run the newer Aimlock-Setup.exe. Your settings stay. To uninstall it, use Installed apps (Apps & features on Windows 10) in Windows' settings.
+- Uninstalling leaves Deadlock as it is, with your mods, Aimlock's look and any FPS settings. To take those out too, first use "Remove pack", "Game default" on the Performance page and the Mods library.
+- Windows may warn about an unknown publisher, because the app isn't signed. Click More info, then Run anyway.
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use them at your own risk.
 Aimlock's licence is in LICENSE. The licences of the work it's built with are in THIRD-PARTY.txt and Rust.html.

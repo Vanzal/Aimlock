@@ -28,7 +28,7 @@ Version 1.0.0. The pack format is tested against real game files, but the result
 
 ## Use
 
-See [README.txt](README.txt). Apply again after each Deadlock update.
+Run `Aimlock-Setup.exe`, or `aimlock.exe` by itself if you'd rather not install anything. [README.txt](README.txt) explains the rest. Apply again after each Deadlock update.
 
 ## Build
 

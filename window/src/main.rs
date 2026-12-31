@@ -9,6 +9,9 @@ use tauri::{ipc::Response, window::Color, AppHandle, Emitter, Manager, WebviewUr
 #[cfg(all(windows, target_env = "gnu"))]
 mod loader;
 
+#[cfg(windows)]
+extern "system" { fn CreateMutexW(security: *const u8, owner: i32, name: *const u16) -> isize; }
+
 type Res<T> = Result<T, String>;
 
 #[derive(Clone, Serialize)]
@@ -402,6 +405,9 @@ fn failed(why: String) -> ! {
 }
 
 fn main() {
+    // `setup.iss` looks for this name, so setup and uninstall can ask the user to close Aimlock. Windows drops it when the app ends.
+    #[cfg(windows)]
+    unsafe { CreateMutexW(std::ptr::null(), 0, "io.github.vanzal.aimlock".encode_utf16().chain([0]).collect::<Vec<u16>>().as_ptr()); }
     if tauri::webview_version().is_err() { failed("Aimlock's window needs Microsoft Edge WebView2, which is part of Windows 11 and most copies of Windows 10.\n\nInstall the WebView2 Runtime from Microsoft's website, then open Aimlock again.".into()); }
     let cfg = load();
     let r = tauri::Builder::default()

@@ -38,6 +38,7 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/bin/` | Developer tools: `cli`, `check`, `inspect`, `licences` |
 | `window/src/main.rs` | The window (Tauri): settings file, game folder, worker threads and the commands the page calls. No file format logic here |
 | `window/src/loader.rs` | Builds Microsoft's WebView2 loader into the app, so no DLL has to sit beside it |
+| `window/setup.iss` | The setup, made with Inno Setup. `setup-test.ps1` installs, updates and removes it on GitHub's machine |
 | `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `stats.js` Stats, `tune.js` Performance, `scene.js` is the street sketch (drawn shapes only, no game art), `style.css` the look |
 | `tests/engine.rs` | All tests |
 
@@ -125,7 +126,7 @@ The window's `build.rs` needs `windres`. The engine and its tools also compile o
 - No compiler warnings.
 - Comments explain why, not what.
 - Interface text uses British spelling ("colour"), plain words and sentence case. Errors say what went wrong and what to do next.
-- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml`.
+- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml`, `README.txt` and `README.md`.
 - Changed dependencies: run `licences`. It stops if a library came without its licence.
 - The licence is MITNC-1.1, in `LICENSE`. Don't change its text, and don't add code or dependencies whose licence conflicts with it, such as the GPL.
 - Keep the name, logo and look original. Don't copy code or assets from other mod tools.
