@@ -209,6 +209,15 @@ fn mods_turn_on_off_and_change_order() {
     assert!(!list().iter().any(|i| ids.contains(&i.id)), "the old packs are gone");
     assert_eq!(list().iter().filter(|i| i.from == from(2)).count(), 3);
     assert!(mods::scan(&d, &[]).unwrap().1.iter().find(|p| p.name == "Set").unwrap().on.iter().all(|i| fresh.contains(i)));
+    // One picture serves every pack of a download, and goes with the last of them. Its name can't lead out of the folder.
+    let shots = d.join("aimlock/pictures");
+    std::fs::create_dir_all(&shots).unwrap();
+    std::fs::write(shots.join("mod-7"), b"picture").unwrap();
+    assert_eq!(list().iter().filter(|i| i.picture.as_deref() == Some("mod-7")).count(), 3);
+    assert_eq!(mods::picture(&d, "mod-7").unwrap(), b"picture");
+    for n in ["", "mod-8", "../library.json", "..\\library.json", "C:mod-7"] { assert!(mods::picture(&d, n).is_none(), "{n}"); }
+    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file(), "{left}"); mods::delete(&d, i).unwrap(); }
+    assert!(!shots.join("mod-7").exists());
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
     assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
     assert!(!d.join("aimlock/unpacking").exists());

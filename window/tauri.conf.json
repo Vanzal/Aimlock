@@ -5,7 +5,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [],
-    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://gamebanana.com https://api.deadlock-api.com; img-src 'self' https://images.gamebanana.com https://assets-bucket.deadlock-api.com; media-src https://files.gamebanana.com" }
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://gamebanana.com https://api.deadlock-api.com; img-src 'self' http://picture.localhost https://images.gamebanana.com https://assets-bucket.deadlock-api.com; media-src https://files.gamebanana.com" }
   },
   "bundle": { "active": false, "publisher": "Vanzal", "copyright": "Copyright (c) 2026 Vanzal", "icon": ["../assets/icon.ico"] }
 }

@@ -90,6 +90,7 @@ async function updates() {
       ids = ids.slice(50);
     }
   }
+  if (lib.list.some(m => m.from && !m.picture)) await mods('Pictures');
   const n = Object.keys(fresh).length;
   say(n ? `${n === 1 ? '1 pack has' : `${n} packs have`} an update.` : 'Your mods are up to date.', n ? 'plain' : 'ok');
   render();
@@ -173,7 +174,7 @@ ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><but
     return `${top}<p class="sub">Pick a hero, then the skin to wear. Only you see it, and it covers your own colours on that hero. Close Deadlock before you change anything.</p>
 <div class="chips tight">${st.heroes.map(([id, n]) => { const w = skins(id).filter(isOn).length; return `<button class="chip" data-do="wearer" data-v="${esc(id)}" aria-pressed="${id === wearer}">${esc(n)}${w ? '<i class="dot" title="Wears a skin"></i>' : ''}</button>`; }).join('')}</div>
 <div class="row above"><h3>${esc(heroName(wearer))} in your library</h3></div>
-${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
+${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
 <div class="row"><h3>More for ${esc(heroName(wearer))}</h3><button class="btn" data-do="more">See all in the Store</button></div>
 ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">Asking GameBanana…</p>' : rack.list.length ? goods(rack.list) : '<p class="sub">Nobody has made one yet.</p>'}`;
   },

@@ -27,6 +27,8 @@ struct Library { packs: BTreeMap<String, Known>, profiles: Vec<Profile> }
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
     pub id: String, pub name: String, pub from: Option<From>, pub size: u64,
+    /// What its picture is called, if one is saved.
+    pub picture: Option<String>,
     /// The pack's number when it's on.
     pub slot: Option<u32>,
     /// The program that looks after this pack. We leave those alone.
@@ -113,7 +115,7 @@ fn packs(citadel: &Path, l: &Library) -> Vec<Pack> {
         if id == LOOK { (name, from, owner) = ("Your Aimlock look".into(), None, None); }
         // Unreadable packs, and second copies of one already listed, can't be told apart later. They stay where they are.
         if copy || vpk.is_none() { owner = Some(if copy { "Copy of another pack" } else { "Not readable" }); id = file; }
-        out.push(Pack { item: Item { id, name, from, size, slot, owner, heroes: vec![], kinds: vec![], loses: vec![] }, path, vpk });
+        out.push(Pack { item: Item { id, name, from, size, picture: None, slot, owner, heroes: vec![], kinds: vec![], loses: vec![] }, path, vpk });
     }
     out
 }
@@ -135,6 +137,7 @@ pub fn scan(citadel: &Path, heroes: &[Hero]) -> Res<(Vec<Item>, Vec<Profile>)> {
             else if n.starts_with("panorama/") { kinds[2].1 = true; }
             else if n.starts_with("maps/") { kinds[3].1 = true; }
         }
+        item.picture = item.from.as_ref().map(shot).filter(|n| shots(citadel).join(n).is_file());
         item.loses = lost.into_iter().map(|(w, n)| (all[w].item.id.clone(), n)).collect();
         item.kinds = kinds.into_iter().filter_map(|k| k.1.then_some(k.0)).collect();
         item.heroes = heroes.iter().zip(own).filter_map(|(h, o)| o.then(|| h.id.clone())).collect();
@@ -326,7 +329,10 @@ pub fn delete(citadel: &Path, id: &str) -> Res<()> {
     for (_, end) in parts(&p.path, v) { fs::remove_file(home(citadel).join(format!("{id}{end}"))).map_err(|e| format!("Couldn't delete {}: {e}", p.item.name))?; }
     let mut l = library(citadel)?;
     l.packs.remove(id);
-    save(citadel, &l)
+    save(citadel, &l)?;
+    // The picture belongs to the mod, which can have more packs.
+    if let Some(n) = p.item.from.as_ref().map(shot) { if !all.iter().any(|o| o.item.id != id && o.item.from.as_ref().map(shot).as_ref() == Some(&n)) { let _ = fs::remove_file(shots(citadel).join(n)); } }
+    Ok(())
 }
 
 pub fn rename(citadel: &Path, id: &str, name: &str) -> Res<()> {
@@ -383,10 +389,43 @@ pub fn download(citadel: &Path, id: u64, file: u64, sound: bool, replace: Option
     r
 }
 fn curl() -> std::process::Command { let mut c = windows_tool("curl.exe"); c.args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20"]); c }
+const OFFLINE: &str = "Couldn't reach GameBanana. Check your internet connection and try again.";
+/// What GameBanana says about a mod.
+fn about(id: u64, sound: bool) -> Res<serde_json::Value> {
+    let r = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/{}/{id}/ProfilePage", if sound { "Sound" } else { "Mod" })).output().map_err(|_| OFFLINE)?;
+    serde_json::from_slice(&r.stdout).map_err(|_| OFFLINE.into())
+}
+
+/// Pictures are kept here, one for each mod, so the library can show them without going online.
+fn shots(citadel: &Path) -> PathBuf { home(citadel).join("pictures") }
+fn shot(f: &From) -> String { format!("{}-{}", if f.sound { "sound" } else { "mod" }, f.id) }
+/// Where a mod's first picture is. Ones GameBanana covers up aren't kept, so they can't show up in the library later.
+fn shot_url(page: &serde_json::Value) -> Option<String> {
+    let pic = &page["_aPreviewMedia"]["_aImages"][0];
+    let url = format!("{}/{}", pic["_sBaseUrl"].as_str().filter(|_| page["_sInitialVisibility"] == "show")?, pic["_sFile530"].as_str().or(pic["_sFile"].as_str())?);
+    url.starts_with("https://images.gamebanana.com/").then_some(url)
+}
+/// A mod works without its picture, so one that can't be saved is left for the next time.
+fn save_shot(citadel: &Path, name: &str, url: &str) {
+    let (to, part) = (shots(citadel).join(name), shots(citadel).join(format!("{name}.tmp")));
+    let got = fs::create_dir_all(shots(citadel)).is_ok() && curl().args(["--max-redirs", "0", "--max-time", "30", "--max-filesize", "8000000"]).arg("-o").arg(&part).arg(url).output().is_ok_and(|r| r.status.success());
+    if !got || fs::rename(&part, &to).is_err() { let _ = fs::remove_file(&part); }
+}
+/// Gets the pictures that are missing.
+pub fn pictures(citadel: &Path) -> Res<()> {
+    let want: BTreeMap<String, From> = packs(citadel, &library(citadel)?).into_iter().filter_map(|p| p.item.from).map(|f| (shot(&f), f)).filter(|(n, _)| !shots(citadel).join(n).is_file()).collect();
+    for few in want.iter().collect::<Vec<_>>().chunks(6) {
+        std::thread::scope(|s| for (n, f) in few { s.spawn(move || if let Some(u) = about(f.id, f.sound).ok().and_then(|p| shot_url(&p)) { save_shot(citadel, n, &u) }); });
+    }
+    Ok(())
+}
+/// A saved picture. The name comes from an address, so it mustn't lead out of the folder.
+pub fn picture(citadel: &Path, name: &str) -> Option<Vec<u8>> {
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return None; }
+    fs::read(shots(citadel).join(name)).ok()
+}
 fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, sound: bool, replace: Option<&str>, part: &(dyn Fn(f32) + Sync)) -> Res<String> {
-    let offline = "Couldn't reach GameBanana. Check your internet connection and try again.";
-    let page = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/{}/{id}/ProfilePage", if sound { "Sound" } else { "Mod" })).output().map_err(|_| offline)?;
-    let page: serde_json::Value = serde_json::from_slice(&page.stdout).map_err(|_| offline)?;
+    let page = about(id, sound)?;
     let f = page["_aFiles"].as_array().into_iter().flatten().find(|f| f["_idRow"].as_u64() == Some(file)).ok_or("That file isn't on GameBanana any more.")?;
     if f["_sAvResult"].as_str() != Some("clean") { return Err("GameBanana's virus scan hasn't cleared this file, so it wasn't downloaded.".into()); }
     let name = f["_sFile"].as_str().unwrap_or_default();
@@ -397,7 +436,7 @@ fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, sound: bool, repl
     let (mut had, mut stuck) = (0, 0);
     // GameBanana often hangs up partway through a large file, so carry on from there for as long as more arrives.
     loop {
-        let mut c = curl().args(["--continue-at", "-", "--speed-limit", "1", "--speed-time", "30", "--max-filesize", &(size + 1).to_string()]).arg("-o").arg(&to).arg(format!("https://gamebanana.com/dl/{file}")).spawn().map_err(|_| offline)?;
+        let mut c = curl().args(["--continue-at", "-", "--speed-limit", "1", "--speed-time", "30", "--max-filesize", &(size + 1).to_string()]).arg("-o").arg(&to).arg(format!("https://gamebanana.com/dl/{file}")).spawn().map_err(|_| OFFLINE)?;
         let done = loop {
             if let Some(s) = c.try_wait().map_err(text)? { break s.success(); }
             part(arrived() as f32 / size.max(1) as f32);
@@ -416,11 +455,11 @@ fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, sound: bool, repl
     let mut title = page["_sName"].as_str().unwrap_or(name).to_string();
     // A second file of the same mod needs a name of its own.
     if replace.is_none() && library(citadel)?.packs.values().any(|k| k.name == title && k.from.as_ref().is_some_and(|f| f.file != file)) { title = format!("{title} ({})", name.rsplit_once('.').map_or(name, |n| n.0)); }
-    let pic = &page["_aPreviewMedia"]["_aImages"][0];
-    // Pictures GameBanana covers up aren't kept, so they can't show up in the library later.
-    let image = pic["_sBaseUrl"].as_str().filter(|_| page["_sInitialVisibility"] == "show").zip(pic["_sFile220"].as_str().or(pic["_sFile"].as_str())).map_or(String::new(), |(b, f)| format!("{b}/{f}"));
+    let image = shot_url(&page).unwrap_or_default();
     // A mod can have several files, so an update is one newer than all of these.
     let date = page["_aFiles"].as_array().into_iter().flatten().filter_map(|f| f["_tsDateAdded"].as_u64()).max().unwrap_or(0);
-    add(citadel, &to, &title, Some(From { id, file, sound, date, image }), replace)?;
+    let from = From { id, file, sound, date, image };
+    add(citadel, &to, &title, Some(from.clone()), replace)?;
+    if !from.image.is_empty() { save_shot(citadel, &shot(&from), &from.image); }
     Ok(title)
 }

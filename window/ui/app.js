@@ -21,10 +21,11 @@ const ICONS = {
   Sounds: 'M3 7v4h3l4 3V4L6 7zM13 6.5a4 4 0 0 1 0 5M15 4.5a7 7 0 0 1 0 9', 'Pack and game folder': 'M2 5h5l2 2h7v8H2z',
   'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5',
   Stats: 'M2 15.500h14M4 13V9M9 13V3M14 13V6',
+  bin: 'M3 5h12M7 5V3h4v2M4.500 5l.7 10h7.600l.7-10M7.500 8v4M10.500 8v4', Cards: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z', List: 'M3 3.500h3v3H3zM3 11.500h3v3H3zM9 5h6M9 13h6',
   'Skin editor': 'M3 15l1-4 8-8 3 3-8 8zM10 5l3 3',
   warn: 'M9 2l7.5 13.5h-15zM9 7v4M9 13.4v.1', ok: 'M3.5 9.5l3.5 3.500 7.500-8', plain: 'M9 8v5M9 5v.1M9 1.500a7.500 7.500 0 1 0 .01 0', shut: 'M4 4l10 10M14 4L4 14',
 };
-const icon = n => `<svg class="i" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
+const icon = n => `<svg class="i" viewBox="0 0 18 18" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 
 let cfg, info, aim;
 let st = { count: 0, game: null, heroes: [], installed: null, clashes: [], busy: null, same: false, empty: true, hidden: false };
