@@ -4,6 +4,10 @@ version.workspace = true
 edition = "2021"
 license-file = "../LICENSE"
 
+[[bin]]
+name = "aimlock"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "=2.7.4", default-features = false }
 

@@ -12,11 +12,11 @@ A small Windows app that recolours Deadlock's heroes, map and sky, and swaps its
 - **Texture detail:** four levels of smaller textures that use less graphics memory, with heroes on a separate switch
 - **Sound:** your own headshot, body shot and killing blow sounds (OGG, WAV, MP3) with volume, pitch and silence trim, plus gun volume
 - **Crosshair:** design one with a live preview, copy it as a Deadlock code, or paste someone else's code to edit it
-- **Mods library** (new window only): add mods from .vpk, .zip, .7z or .rar files, switch them on and off, change which one wins, save profiles, and start Deadlock without mods
-- **Store** (new window only): find mods and sounds on [GameBanana](https://gamebanana.com/games/20948), install them, and check for updates
-- **Hero skins** (new window only): pick a skin for each hero, or shuffle them all
-- **Skin editor** (new window only): start from a hero's normal look or a skin you have, change its colours, portraits and sounds, and save it as a new mod
-- **Stats** (new window only): a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards, from [deadlock-api.com](https://deadlock-api.com)
+- **Mods library:** add mods from .vpk, .zip, .7z or .rar files, switch them on and off, change which one wins, save profiles, and start Deadlock without mods
+- **Store:** find mods and sounds on [GameBanana](https://gamebanana.com/games/20948), install them, and check for updates
+- **Hero skins:** pick a skin for each hero, or shuffle them all
+- **Skin editor:** start from a hero's normal look or a skin you have, change its colours, portraits and sounds, and save it as a new mod
+- **Stats:** a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards, from [deadlock-api.com](https://deadlock-api.com)
 - **Pack:** apply, save or remove in one click. It uses a free addon slot, leaves other mods alone, and shows which ones change the same files
 
 The Store, Hero skins and "Check for updates" contact GameBanana, and Stats contacts deadlock-api.com. Nothing else uses the internet. There's no account and no tracking.
@@ -35,7 +35,7 @@ See [BUILD.md](BUILD.md).
 
 ## Thanks
 
-The new window's style was inspired by [Deadlock Mod Manager](https://github.com/deadlock-mod-manager/deadlock-mod-manager). None of its code or artwork is used here.
+The window's style was inspired by [Deadlock Mod Manager](https://github.com/deadlock-mod-manager/deadlock-mod-manager). None of its code or artwork is used here.
 
 ## Contribute
 
@@ -49,4 +49,4 @@ Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so us
 
 [MIT + No Capture (MITNC-1.1)](LICENSE). You get MIT-style rights to use, change, share and sell it, as long as you keep the licence with it. The exception is AI labs that restrict public research or keep top models for selected partners, as defined in section 2. Because it excludes some parties, this is a source-available licence, not an open source one. "NC" doesn't mean non-commercial.
 
-The IBM Plex fonts in `assets/` are separate, under the [SIL Open Font License 1.1](assets/OFL.txt). `WebView2Loader.dll`, which comes with the new window, is Microsoft's, under [its own licence](assets/WebView2.txt).
+The app is built with other people's libraries, which keep their own licences. Every build comes with the full list in `THIRD-PARTY.txt` and `Rust.html`. [BUILD.md](BUILD.md) shows how to make them.
