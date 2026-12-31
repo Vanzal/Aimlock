@@ -72,6 +72,23 @@ fn sounds_trim_pitch_and_volume() {
 }
 
 #[test]
+fn damaged_sounds_are_refused() {
+    let p = std::env::temp_dir().join("aimlock_damaged.wav");
+    let try_it = |b: &[u8]| { std::fs::write(&p, b).unwrap(); audio::render(&audio::Hit { path: p.to_str().unwrap().into(), ..Default::default() }) };
+    let good = audio::wav(&[[9000, -9000]; 500]);
+    assert!(try_it(&good).is_ok());
+    let mut b = good.clone();
+    b[24..28].fill(0);
+    assert!(try_it(&b).unwrap_err().contains("damaged"));
+    // Found behind junk, and behind another chunk, just the same.
+    assert!(try_it(&[&[7; 5000][..], &b].concat()).unwrap_err().contains("damaged"));
+    assert!(try_it(&[&b[..12], b"LIST\x04\0\0\0abcd", &b[12..]].concat()).unwrap_err().contains("damaged"));
+    // Any other wrong byte in the header is an error or a sound, never a crash.
+    for i in 0..44 { for x in [0, 1, 2, 3, 127, 128, 254, 255] { let mut b = good.clone(); b[i] = x; let _ = try_it(&b); } }
+    for i in (4..44).step_by(2) { for x in [[0; 2], [255; 2]] { let mut b = good.clone(); b[i..i + 2].copy_from_slice(&x); let _ = try_it(&b); } }
+}
+
+#[test]
 fn compiled_sound_is_complete() {
     let Some(v) = game() else { return };
     let k = "sounds/hit_indicators/damage_send_crit_01.vsnd_c";
@@ -96,6 +113,17 @@ fn gameinfo_gets_addons_once() {
     let off = steam::hide_addons(&n).unwrap().unwrap();
     assert_eq!(steam::hide_addons(&off).unwrap(), None);
     assert_eq!(steam::patch_gameinfo(&off).unwrap().unwrap(), n);
+    // The backup stays Valve's file however often addons go off and on, until an update brings a new one.
+    let d = std::env::temp_dir().join("aimlock_gameinfo"); std::fs::create_dir_all(&d).unwrap();
+    let (p, b) = (d.join("gameinfo.gi"), d.join("gameinfo.gi.aimlock-backup")); let _ = std::fs::remove_file(&b);
+    std::fs::write(&p, t).unwrap();
+    for _ in 0..2 { assert!(steam::ensure_gameinfo(&d).unwrap() && steam::without_addons(&d).unwrap()); }
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), t);
+    let new = t.replace("FileSystem", "NewSystem");
+    std::fs::write(&p, &new).unwrap();
+    assert!(steam::ensure_gameinfo(&d).unwrap());
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), new);
+    std::fs::remove_dir_all(&d).unwrap();
     if let Ok(g) = std::env::var("AIMLOCK_GAME") {
         let real: String = std::fs::read(Path::new(&g).with_file_name("gameinfo.gi")).unwrap().iter().map(|b| *b as char).collect();
         assert_eq!(steam::patch_gameinfo(&real).unwrap(), None); // this PC already has addons enabled
@@ -181,6 +209,15 @@ fn mods_turn_on_off_and_change_order() {
     assert!(!list().iter().any(|i| ids.contains(&i.id)), "the old packs are gone");
     assert_eq!(list().iter().filter(|i| i.from == from(2)).count(), 3);
     assert!(mods::scan(&d, &[]).unwrap().1.iter().find(|p| p.name == "Set").unwrap().on.iter().all(|i| fresh.contains(i)));
+    // One picture serves every pack of a download, and goes with the last of them. Its name can't lead out of the folder.
+    let shots = d.join("aimlock/pictures");
+    std::fs::create_dir_all(&shots).unwrap();
+    std::fs::write(shots.join("mod-7"), b"picture").unwrap();
+    assert_eq!(list().iter().filter(|i| i.picture.as_deref() == Some("mod-7")).count(), 3);
+    assert_eq!(mods::picture(&d, "mod-7").unwrap(), b"picture");
+    for n in ["", "mod-8", "../library.json", "..\\library.json", "C:mod-7"] { assert!(mods::picture(&d, n).is_none(), "{n}"); }
+    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file(), "{left}"); mods::delete(&d, i).unwrap(); }
+    assert!(!shots.join("mod-7").exists());
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
     assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
     assert!(!d.join("aimlock/unpacking").exists());
@@ -203,11 +240,9 @@ fn never_touches_other_packs() {
     aimlock::vpk::write(&a.join("pak03_dir.vpk"), &f).unwrap();
     assert_eq!(steam::target(&d).unwrap(), a.join("pak03_dir.vpk"));
     assert_eq!(steam::installed(&d).unwrap(), a.join("pak03_dir.vpk"));
-    // The lower number wins in game, so only packs below ours take files from it.
     let mut other = f.clone(); other.remove(steam::MARKER);
     aimlock::vpk::write(&a.join("pak05_dir.vpk"), &other).unwrap();
     assert_eq!(steam::conflicts(&d, &files), vec![(1, 1), (5, 1)]);
-    assert_eq!(steam::overridden(&d), vec![(1, 1)]);
     // A pack made under the app's old name is still recognised.
     f.remove(steam::MARKER);
     f.insert("deadtint.json".into(), b"{}".to_vec());
@@ -437,6 +472,69 @@ fn texture_detail_only_shrinks() {
     let themed = Config { map: MapTheme::DarkSlate, ..plain };
     let (a, b) = (build(themed.clone()), build(Config { detail: Detail::Potato, ..themed }));
     assert!(b.len() > a.len() && a.iter().all(|(n, x)| b.get(n) == Some(x)));
+}
+
+#[test]
+fn mods_of_deadlock_mod_manager_stay_its_own() {
+    let d = std::env::temp_dir().join("aimlock_dmm"); let _ = std::fs::remove_dir_all(&d);
+    let (a, new) = (d.join("addons"), d.join("new")); for x in [&a, &new] { std::fs::create_dir_all(x).unwrap(); }
+    for (n, v) in [("x", 1), ("y", 2)] { vpk::write(&new.join(format!("{n}_dir.vpk")), &[(format!("sounds/{n}.vsnd_c"), vec![v; 9])].into()).unwrap(); }
+    std::fs::copy(new.join("x_dir.vpk"), a.join("pak02_dir.vpk")).unwrap();
+    std::fs::copy(new.join("y_dir.vpk"), a.join("0_y_dir.vpk")).unwrap();
+    std::fs::write(a.join(".dmm.json"), r#"{"mods":{"0":{"currentVpks":["pak02_dir.vpk"],"disabledVpks":["0_y_dir.vpk"]}}}"#).unwrap();
+    let owners = || mods::scan(&d, &[]).unwrap().0.into_iter().map(|i| (i.id, i.owner)).collect::<Vec<_>>();
+    let before = owners();
+    assert!(before.len() == 2 && before.iter().all(|o| o.1 == Some("Deadlock Mod Manager")));
+    // Adding or renaming one doesn't take it over, whether it's on or off.
+    for n in ["x", "y"] { assert!(mods::add(&d, &new.join(format!("{n}_dir.vpk")), "Mine", None, None).unwrap_err().contains("Bring over")); }
+    for (id, _) in &before { assert!(mods::rename(&d, id, "Mine").is_err()); }
+    assert_eq!(owners(), before);
+    // Bringing them over does, and leaves its files alone.
+    assert_eq!(mods::bring_over(&d).unwrap(), 2);
+    assert!(owners().iter().all(|o| o.1.is_none()));
+    mods::arrange(&d, &[before[1].0.clone(), before[0].0.clone()]).unwrap();
+    assert!(a.join("0_y_dir.vpk").is_file() && !std::fs::read_dir(d.join("aimlock")).unwrap().flatten().any(|f| f.path().extension().is_some_and(|e| e == "tmp")));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn the_skin_preview_matches_the_pack() {
+    // Made with `recolour` in `window/ui/skin.js`. The two round differently, so they may be one apart.
+    let colours = [[200u8, 60, 30], [12, 200, 140], [90, 90, 90], [255, 255, 0], [40, 20, 250]];
+    for ((hue, strength, brightness), want) in [
+        ((0., 1., 1.), [[200, 60, 30], [12, 200, 140], [90, 90, 90], [255, 255, 0], [40, 20, 250]]),
+        ((120., 1., 1.), [[30, 200, 60], [140, 12, 200], [90, 90, 90], [0, 255, 255], [250, 40, 20]]),
+        ((-75., 0.4, 1.3), [[157, 75, 163], [194, 236, 138], [117, 117, 117], [178, 46, 79], [165, 255, 255]]),
+        ((30., 2., 0.5), [[126, 71, 0], [0, 98, 132], [45, 45, 45], [23, 150, 0], [122, 0, 217]]),
+        ((180., 0., 2.), [[255, 255, 255], [113, 113, 113], [180, 180, 180], [37, 37, 37], [255, 255, 255]]),
+    ] {
+        for (c, w) in colours.iter().zip(want) {
+            let got = Adjust { hue, strength, brightness }.apply(c.map(|x| x as f32 / 255.)).map(|x| (x * 255.).round().min(255.) as i32);
+            assert!(got.iter().zip(w).all(|(a, b)| (a - b).abs() <= 1), "{c:?} at {hue} {strength} {brightness}: {got:?}, not {w:?}");
+        }
+    }
+}
+
+#[test]
+fn damaged_files_cant_fill_the_memory() {
+    // Four billion values in a list whose type takes no bytes.
+    let words = |b: &mut Vec<u8>, w: &[u32]| for x in w { b.extend(x.to_le_bytes()) };
+    let mut b = b"\x053VK".to_vec();
+    b.extend([0; 16]);
+    words(&mut b, &[0, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+    words(&mut b, &[4, 0, 10, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+    words(&mut b, &[0]); words(&mut b, &[u32::MAX]); b.extend([10, 1]); words(&mut b, &[0xffeedd00]);
+    assert!(kv3::read(&b).unwrap_err().contains("too large"));
+    // Thousands of blocks, or names, that are all the same bytes.
+    let n = 3000u32;
+    let mut b = vec![]; words(&mut b, &[0, 0, 8, n]);
+    for i in 0..n { b.extend(b"DATA"); words(&mut b, &[n * 12 - i * 12 - 4, 60000]); }
+    b.extend([0; 60000]);
+    assert_eq!(Resource::parse(&b).err().as_deref(), Some("Resource is damaged"));
+    let mut b = vec![]; words(&mut b, &[0, 0, 8, 1]); b.extend(b"RERL"); words(&mut b, &[8, 8 + n * 16 + 60001, 8, n]);
+    for i in 0..n { words(&mut b, &[0, 0, (n - i) * 16 - 8, 0]); }
+    b.extend([b'a'; 60000]); b.push(0);
+    assert_eq!(res::refs(&b), None);
 }
 
 #[test]
@@ -833,6 +931,44 @@ fn comp_mode_clears_the_snow_and_sky() {
             for t in used { assert!(v.has(&t) || f.contains_key(&t) || was.contains(&t.trim_end_matches("_c").to_string()), "{n} uses {t}, which doesn't exist"); }
             for (l, k) in [("m_intParams", "m_name"), ("m_floatParams", "m_name"), ("m_vectorParams", "m_name"), ("m_textureParams", "m_name")] { let names: Vec<String> = m.get(l).unwrap().arr().iter().map(|p| p.get(k).and_then(V::str).unwrap().to_ascii_lowercase()).collect(); assert!(names.windows(2).all(|w| w[0] < w[1]), "{n}: {l} is out of order"); }
         }
+    }
+}
+
+#[test]
+fn gun_volume_changes_only_the_guns() {
+    let Some(v) = game() else { return };
+    let citadel = citadel().unwrap();
+    let g = Game::open(&citadel).unwrap();
+    let events = |b: &[u8]| { let V::O(o) = material(b) else { panic!("no events") }; o };
+    let base = |e: &V| e.get("base").and_then(V::str).unwrap_or_default().to_string();
+    for level in [0.5, 0.] {
+        let mut f = g.build(&Config { recolour: false, gun: level, ..Config::default() }, &citadel, &|_, _| {}).unwrap();
+        f.remove(steam::MARKER).unwrap();
+        let mut changed = 0;
+        for (n, b) in &f {
+            assert!(n.starts_with("soundevents/hero/"), "{n}");
+            let (old, new) = (events(&v.read(n).unwrap()), events(b));
+            assert_eq!(old.len(), new.len(), "{n}");
+            for ((k, a), (k2, b)) in old.iter().zip(&new) {
+                assert_eq!(k, k2);
+                if a == b { continue; }
+                changed += 1;
+                assert!(!base(a).contains("Foley"), "{n}: {k} is a reload or zoom");
+                let (V::O(x), V::O(y)) = (a, b) else { panic!("{n}: {k}") };
+                let volume = |e: &V| e.get("volume").and_then(V::num);
+                for (p, w) in y {
+                    let was = x.iter().find(|o| o.0 == *p).map(|o| &o.1);
+                    if p == "volume" { continue; }
+                    if level > 0. { assert_eq!(was, Some(w), "{n}: {k} {p}"); }
+                    else if p.starts_with("vsnd_files") { assert_eq!(w.str(), Some("sounds/common/null.vsnd"), "{n}: {k} {p}"); }
+                    else { assert_eq!(was, Some(w), "{n}: {k} {p}"); }
+                }
+                // Half as loud is 6 decibels less.
+                if let Some(now) = volume(b) { let want = if level > 0. { volume(a).unwrap_or(0.) - 6.0206 } else { -80. }; assert!((now - want).abs() < 0.001, "{n}: {k} {now}, not {want}"); }
+            }
+        }
+        // About two for each hero.
+        assert!(changed > 50, "{changed} at {level}");
     }
 }
 

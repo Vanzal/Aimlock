@@ -10,7 +10,7 @@ Bug reports, test results and code are all welcome. You don't need to be a progr
 - the exact message Aimlock showed, if any
 - your Aimlock version, and whether Deadlock updated recently
 - a screenshot, if something looks wrong in game
-- which settings you used (the Pack tab shows them all)
+- which settings you used (the Pack and game folder page shows them)
 - any other mods you have installed
 
 First try closing Deadlock and applying again. Game updates often need that.
@@ -40,11 +40,10 @@ You need:
 git clone https://github.com/Vanzal/Aimlock
 cd Aimlock
 cargo test
-cargo run --release --bin aimlock          # the current window
-cargo run --release -p aimlock-window     # the new one
+cargo run --release -p aimlock-window
 ```
 
-On Linux you can build and open the window too, but sound playback, finding Steam and starting Deadlock only work on Windows.
+The tests and developer tools also build on Linux. The window is only made for Windows.
 
 [AGENTS.md](AGENTS.md) explains the code: what each file does, how the game's formats work, and the traps to avoid. It's written for coding agents, but it's the best technical overview for people too.
 
@@ -81,5 +80,3 @@ Using an AI assistant is fine. You're still responsible for the change, so read 
 Aimlock is under [MIT + No Capture (MITNC-1.1)](LICENSE), which gives MIT-style rights to everyone except the AI labs defined in section 2. By sending a contribution, you agree that it's released under the same licence.
 
 You can still use any AI tool you like on the code for your own work. Section 2(d) of the licence allows that.
-
-The IBM Plex fonts in `assets/` have their own licence, in [assets/OFL.txt](assets/OFL.txt).

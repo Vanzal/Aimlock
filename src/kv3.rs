@@ -68,21 +68,27 @@ fn lanes(b: &[u8], mut o: usize, n: [usize; 4], force: bool) -> (Lanes<'_>, usiz
     (Lanes { l1, l2, l4, l8 }, o)
 }
 
-struct Rd<'a> { l: Vec<Lanes<'a>>, members: Option<C<'a>>, types: C<'a>, st: Vec<String>, blobs: std::vec::IntoIter<u32>, blob: Vec<u8>, bo: usize }
+/// Room for the values of one file. The game's largest need a fraction of this.
+const MOST: usize = 1 << 28;
+struct Rd<'a> { l: Vec<Lanes<'a>>, members: Option<C<'a>>, types: C<'a>, st: Vec<String>, blobs: std::vec::IntoIter<u32>, blob: Vec<u8>, bo: usize, room: usize }
 impl Rd<'_> {
     fn ty(&mut self) -> Res<(u8, u8)> { let t = self.types.u8()?; Ok(if t & 0x80 != 0 { (t & 0x3f, self.types.u8()?) } else { (t, 0) }) }
+    /// Some values take no bytes and strings can be used again and again, so a tiny damaged file could otherwise fill the memory.
+    fn spend(&mut self, n: usize) -> Res<()> { self.room = self.room.checked_sub(n).ok_or("KV3 data is damaged or too large")?; Ok(()) }
+    fn text(&mut self, i: usize, e: &str) -> Res<String> { let s = self.st.get(i).ok_or(e)?.clone(); self.spend(s.len())?; Ok(s) }
     fn val(&mut self, t: (u8, u8), a: usize, depth: u32) -> Res<V> {
+        self.spend(size_of::<(String, V)>())?;
         if depth > 200 { return Err("KV3 is nested too deeply".into()); }
         let l = &mut self.l[a];
         Ok(match t.0 {
             1 => V::Null, 2 => V::Bool(l.l1.u8()? == 1), 3 => V::I64(l.l8.u64()? as i64), 4 => V::U64(l.l8.u64()?), 5 => V::F(f64::from_bits(l.l8.u64()?)),
-            6 => { let i = l.l4.u32()? as i32; V::S(if i < 0 { String::new() } else { self.st.get(i as usize).ok_or("KV3 string index is out of range")?.clone() }, t.1) }
+            6 => { let i = l.l4.u32()? as i32; V::S(if i < 0 { String::new() } else { self.text(i as usize, "KV3 string index is out of range")? }, t.1) }
             7 => { let n = self.blobs.next().ok_or("KV3 blob is missing")? as usize; let r = self.blob.get(self.bo..self.bo + n).ok_or("KV3 blob is cut short")?.to_vec(); self.bo += n; V::Blob(r) }
             8 => { let n = l.l4.u32()?; let mut v = vec![]; for _ in 0..n { let t = self.ty()?; v.push(self.val(t, a, depth + 1)?); } V::A(v) }
             9 => {
                 let n = match &mut self.members { Some(m) => m.u32()?, None => l.l4.u32()? };
                 let mut v = vec![];
-                for _ in 0..n { let k = self.l[a].l4.u32()? as usize; let k = self.st.get(k).ok_or("KV3 key index is out of range")?.clone(); let t = self.ty()?; v.push((k, self.val(t, a, depth + 1)?)); }
+                for _ in 0..n { let k = self.l[a].l4.u32()? as usize; let k = self.text(k, "KV3 key index is out of range")?; let t = self.ty()?; v.push((k, self.val(t, a, depth + 1)?)); }
                 V::O(v)
             }
             10 | 24 | 25 => {
@@ -128,7 +134,7 @@ pub fn read(b: &[u8]) -> Res<V> {
         let mut t = C { b: &b1, o: e + types };
         tail(&mut t)?;
         if bt > 0 && method == 1 { blob = unchain(&b[h.o..], &sizes, &mut t)?; }
-        let mut r = Rd { l: vec![a, d], members: Some(C { b: &b1, o: 0 }), types: C { b: &b1, o: e }, st, blobs: sizes.into_iter(), blob, bo: 0 };
+        let mut r = Rd { l: vec![a, d], members: Some(C { b: &b1, o: 0 }), types: C { b: &b1, o: e }, st, blobs: sizes.into_iter(), blob, bo: 0, room: MOST };
         let t = r.ty()?;
         r.val(t, 1, 0)
     } else {
@@ -140,7 +146,7 @@ pub fn read(b: &[u8]) -> Res<V> {
         let mut e2 = C { b: &b0, o: e + types };
         tail(&mut e2)?;
         let blob = if method == 1 { unchain(&b[h.o..], &sizes, &mut e2)? } else { b0.get(e + types + 4 * bc as usize + 4..).unwrap_or(&[]).to_vec() };
-        let mut r = Rd { l: vec![a], members: None, types: t, st, blobs: sizes.into_iter(), blob, bo: 0 };
+        let mut r = Rd { l: vec![a], members: None, types: t, st, blobs: sizes.into_iter(), blob, bo: 0, room: MOST };
         let t = r.ty()?;
         r.val(t, 0, 0)
     }

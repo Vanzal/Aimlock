@@ -3,30 +3,30 @@ Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins,
 
 HOW TO USE
 1. Close Deadlock.
-2. Run Aimlock.exe. It finds Deadlock through Steam. If it can't, open the Pack tab and choose the Deadlock folder.
+2. Run aimlock.exe. It finds Deadlock through Steam. If it can't, open the Pack and game folder page and choose the Deadlock folder.
 3. Pick your colours, map, sky, texture detail and sounds, or switch on comp mode.
-4. Click Apply, then Start Deadlock.
-5. For a crosshair, design one on the Crosshair tab and click Copy code. In Deadlock, open Settings, Game, Reticle and click "Paste & apply code".
+4. Click Apply, then Start Deadlock. After that first time, the button says Apply changes.
+5. For a crosshair, design one on the Crosshair page and click Copy code. In Deadlock, open Settings, Game, Reticle and click "Paste & apply code".
 
 GOOD TO KNOW
-- The street on the left is a sketch of your colours, not a game screenshot. The game will look different.
+- The street is a sketch of your colours, not a game screenshot. The game will look different.
 - Everything goes into one addon pack (pakNN_dir.vpk) in Deadlock's addons folder. The first free number is used, and other mods are never changed.
-- If another mod changes the same files and has a lower pack number, its version shows instead of Aimlock's. Mods that remove cloth or simplify the map do this. Apply tells you which packs, and turning those mods off fixes it.
-- Remove pack (on the Pack tab) deletes only Aimlock's own pack.
+- If another mod changes the same files and has a lower pack number, its version shows instead of Aimlock's. Mods that remove cloth or simplify the map do this. The Mods library shows which ones, and you can move Aimlock's look above them there or turn them off.
+- Remove pack (on the Pack and game folder page) deletes only Aimlock's own pack.
 - If addons aren't switched on in gameinfo.gi, Aimlock adds the line and keeps a copy as gameinfo.gi.aimlock-backup.
 - The pack is built from your installed game files. After a Deadlock update, open Aimlock and apply again.
 - Map themes also paint the practice maps and the winter snow.
 - To colour everyone except a few heroes, pick a colour for all heroes, then click a hero and Reset. That hero keeps the game's look, in comp mode too. "Same as everyone" undoes it.
-- Comp mode (on the Map & sky tab) makes heroes solid in your colours, on a plain pale map with a black sky and no snow. "Heroes only" keeps the map's light and shadow. "Full" removes them too. Your own map and sky choices come back when you turn it off.
+- Comp mode makes heroes solid in your colours, on a plain pale map with a black sky and no snow. "Heroes only" keeps the map's light and shadow. "Full" removes them too. Your own map and sky choices come back when you turn it off.
 - Comp mode can't give each team its own colour, because the game uses the same files for both. Glass, effects, shops and objectives keep their normal look.
-- Texture detail (on the Map & sky tab) uses smaller copies of the game's textures. It helps most when your graphics card is short of memory, and may change little otherwise. Light makes a large pack, up to about 1.8 GB with heroes.
+- Texture detail uses smaller copies of the game's textures. It helps most when your graphics card is short of memory, and may change little otherwise. Light makes a large pack, up to about 1.8 GB with heroes.
 - Gun volume and the killing blow, body and headshot sounds change what you hear, for all heroes.
 - The headshot sound also plays when you are the one hit in the head, because the game uses the same file.
 - The crosshair isn't part of the pack. Apply and Remove pack don't change it.
-- Settings are saved in %APPDATA%\Aimlock.
-- aimlock-window.exe is Aimlock's new window. It does the same things with the same settings. Keep WebView2Loader.dll next to it. It keeps its working files in %LOCALAPPDATA%\Aimlock, which are safe to delete, but the window forgets its colours.
-- The new window comes in five colours. Pick one under Window colours on the Pack and game folder page.
-- The new window also has a Mods library page. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them up and down. Where two mods change the same thing, the higher one wins. Close Deadlock first.
+- Settings are saved in %APPDATA%\Aimlock. The window keeps its working files in %LOCALAPPDATA%\Aimlock. Those are safe to delete, but the window forgets its colours.
+- Aimlock's window uses Microsoft Edge WebView2, which is part of Windows 11 and most copies of Windows 10. If it's missing, Aimlock tells you when it starts.
+- The window comes in five colours. Pick one under Window colours on the Pack and game folder page.
+- The Mods library page looks after your other mods. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them earlier or later. Where two mods change the same thing, the one that comes first wins, and the Conflicts tab shows which mods those are. "Check for updates" also gets the pictures of your GameBanana mods. Close Deadlock first. Older versions of Windows can't open .7z and .rar files. If yours can't, unpack the file with a program like 7-Zip and add the .vpk file inside.
 - Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Files that GameBanana's virus scan hasn't cleared are refused. "Check for updates" is on the Mods library page.
 - Skin editor starts from a hero's normal look or a skin you have. Change its colours, portraits and sounds, and save it as a new mod. The skin you start from is never changed. Pictures must be PNG. Parts a hero shares with another keep their colours.
 - Stats shows a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards. It comes from deadlock-api.com, a community site, and is only fetched when you open the page or click something on it. Some players and matches may be missing.
@@ -36,6 +36,5 @@ GOOD TO KNOW
 - Windows may warn about an unknown publisher, because the app isn't signed.
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use them at your own risk.
-Fonts: IBM Plex, SIL Open Font License 1.1.
-WebView2Loader.dll: Copyright Microsoft Corporation, see WebView2.txt.
-The new window's style was inspired by Deadlock Mod Manager. None of its code or artwork is used here.
+Aimlock's licence is in LICENSE. The licences of the work it's built with are in THIRD-PARTY.txt and Rust.html.
+The window's style was inspired by Deadlock Mod Manager. None of its code or artwork is used here.

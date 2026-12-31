@@ -11,7 +11,7 @@ let bare = localStorage.bare === '1';
 
 async function gb(path, raw) {
   let r;
-  try { r = await (await fetch(`https://gamebanana.com/apiv11/${path}`)).json(); } catch { throw AWAY; }
+  try { r = await (await fetch(`https://gamebanana.com/apiv11/${path}`, { signal: AbortSignal.timeout(30000) })).json(); } catch { throw AWAY; }
   if (r._sErrorCode && !raw) throw r._sErrorCode === 'NO_SUCH_RECORD' ? 'That mod isn’t on GameBanana any more.' : 'GameBanana couldn’t answer that. Try again in a minute.';
   return r;
 }
@@ -48,7 +48,7 @@ async function open(id, sound, old = '') {
   render(); $('#main').scrollTop = 0;
   let m;
   try { m = await gb(`${model(sound)}/${id}/ProfilePage`); } catch (e) { m = { error: e }; }
-  if (shop.mod?.id !== id) return;
+  if (shop.mod?.id !== id || shop.mod.sound !== sound) return;
   shop.mod = { id, sound, ...m }; render();
 }
 async function install(id, file, sound, old) {
@@ -90,6 +90,7 @@ async function updates() {
       ids = ids.slice(50);
     }
   }
+  if (lib.list.some(m => m.from && !m.picture)) await mods('Pictures');
   const n = Object.keys(fresh).length;
   say(n ? `${n === 1 ? '1 pack has' : `${n} packs have`} an update.` : 'Your mods are up to date.', n ? 'plain' : 'ok');
   render();
@@ -131,7 +132,7 @@ const pic = (url, hidden) => hidden && !bare ? '<span class="pic none">Sensitive
 const had = m => lib?.list.some(x => x.from?.id === m.id && x.from.sound === m.sound);
 const goods = l => `<div class="cards shop">${l.map(m => `<button class="card" data-do="look" data-v="${m.id}" data-sound="${m.sound ? 1 : ''}">${pic(m.pic, m.hidden)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${[had(m) ? '<em>In your library</em>' : '', esc(m.by), m.likes ? `${num(m.likes)} likes` : ''].filter(Boolean).join(' · ')}</span></div></button>`).join('')}</div>`;
 const failedBox = (e, act) => `<div class="box"><p class="warn">${esc(e)}</p><div class="btns"><button class="btn" data-do="${act}">Try again</button></div></div>`;
-const choice = (id, name, list, v) => `<select data-in="${id}" aria-label="${name}">${list.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+const choice = (id, name, list, v) => `<select data-in="${id}" aria-label="${name}">${list.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
 // Descriptions are someone else's HTML. Only their words are used.
 const wordsOf = html => new DOMParser().parseFromString(html.replace(/<li[^>]*>/gi, '$&• ').replace(/<br[^>]*>|<\/(p|div|li|h\d)>/gi, '$&\n'), 'text/html').body.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 const num = n => (n || 0).toLocaleString('en-GB');
@@ -173,7 +174,7 @@ ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><but
     return `${top}<p class="sub">Pick a hero, then the skin to wear. Only you see it, and it covers your own colours on that hero. Close Deadlock before you change anything.</p>
 <div class="chips tight">${st.heroes.map(([id, n]) => { const w = skins(id).filter(isOn).length; return `<button class="chip" data-do="wearer" data-v="${esc(id)}" aria-pressed="${id === wearer}">${esc(n)}${w ? '<i class="dot" title="Wears a skin"></i>' : ''}</button>`; }).join('')}</div>
 <div class="row above"><h3>${esc(heroName(wearer))} in your library</h3></div>
-${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
+${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
 <div class="row"><h3>More for ${esc(heroName(wearer))}</h3><button class="btn" data-do="more">See all in the Store</button></div>
 ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">Asking GameBanana…</p>' : rack.list.length ? goods(rack.list) : '<p class="sub">Nobody has made one yet.</p>'}`;
   },

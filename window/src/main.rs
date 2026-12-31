@@ -1,9 +1,13 @@
 //! The window. The page in `ui/` holds the settings and sends every change here; this side saves them and runs the engine.
 #![windows_subsystem = "windows"]
+// GNU's linker can't read the notes for Microsoft's linker in the WebView2 library, and says so on every build.
+#![cfg_attr(target_env = "gnu", allow(linker_messages))]
 use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, skin::{Edits, Paint, Picture, Skin}, steam, tex::Rgb, vpk::{self, Vpk}};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
 use tauri::{ipc::Response, window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(all(windows, target_env = "gnu"))]
+mod loader;
 
 type Res<T> = Result<T, String>;
 
@@ -207,6 +211,7 @@ fn open_page(id: u64, sound: bool) { steam::launch(&format!("https://gamebanana.
 #[tauri::command(async)]
 fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
     let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
+    if state(&app).busy.is_some() { return Err("Wait until Aimlock is done with the current job.".into()); }
     if steam::running() { return Err("Deadlock is already open.".into()); }
     if plain { steam::without_addons(&g)?; } else { steam::ensure_gameinfo(&g)?; }
     check(&app);
@@ -216,7 +221,7 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 
 /// Something to do to the mods. `Add` without files asks for some.
 #[derive(Deserialize)]
-enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver }
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String> }, Delete(String), Rename(String, String), Profile(String, bool), BringOver, Pictures }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
 fn begin(app: &AppHandle, words: &str) -> Res<()> {
@@ -240,7 +245,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
         j => j,
     };
     if let Some(job) = job {
-        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", _ => "Updating your mods" })?;
+        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", Job::Pictures => "Getting pictures", _ => "Updating your mods" })?;
         let r = change(&app, &g, job);
         end(&app);
         match r? { t if t.is_empty() => {} t => say(&app, t, "ok") }
@@ -250,7 +255,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
     Ok(Mods { list, profiles })
 }
 fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
-    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver);
+    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver | Job::Pictures);
     if moves && steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
     let done = match job {
         Job::Arrange(want) => mods::arrange(g, &want).map(|_| String::new()),
@@ -266,6 +271,7 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
         Job::Rename(id, name) => mods::rename(g, &id, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
         Job::BringOver => mods::bring_over(g).map(|n| format!("Brought over {n} packs. From now on, change them here and not in Deadlock Mod Manager.")),
+        Job::Pictures => mods::pictures(g).map(|_| String::new()),
     }?;
     if moves { steam::ensure_gameinfo(g)?; }
     Ok(done)
@@ -361,6 +367,14 @@ fn main() {
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
         .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
+        // The saved pictures of the user's mods, at http://picture.localhost/<name>.
+        .register_uri_scheme_protocol("picture", |c, r| {
+            let g = state(c.app_handle()).game.clone();
+            let found = g.and_then(|g| mods::picture(&g, r.uri().path().trim_start_matches('/')));
+            let mut a = tauri::http::Response::new(found.unwrap_or_default());
+            if a.body().is_empty() { *a.status_mut() = tauri::http::StatusCode::NOT_FOUND; }
+            a
+        })
         .setup(|app| {
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))

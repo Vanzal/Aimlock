@@ -4,7 +4,7 @@ Instructions for coding agents working on Aimlock. People should start with [CON
 
 ## What this is
 
-Aimlock is a Windows app (Rust, with an egui window and a Tauri one that will replace it) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
+Aimlock is a Windows app (Rust, with a Tauri window) that recolours Deadlock's heroes, map and sky, and swaps its hit sounds. It reads the installed game, builds replacement files and writes them into one addon pack, `game/citadel/addons/pakNN_dir.vpk`.
 
 It is a cosmetic mod tool. It never reads or writes game memory, injects code, automates input or shows hidden information. Don't add features that do.
 
@@ -33,19 +33,15 @@ It is a cosmetic mod tool. It never reads or writes game memory, injects code, a
 | `src/steam.rs` | Finds the game, addon slots, conflicts, `gameinfo.gi` |
 | `src/mods.rs` | The mods library: lists, adds, orders, switches and deletes other mods' packs |
 | `src/skin.rs` | The skin editor: finds a hero's textures, portraits and sounds in the game or a mod, and builds a new pack |
-| `src/main.rs` | The window. No file format logic here |
-| `src/scene.rs` | The street sketch in the window. Drawn shapes only, no game art |
 | `src/crosshair.rs` | The crosshair, its `DL.` share codes, and where the game draws each part |
-| `src/bin/` | Developer tools: `cli`, `check`, `inspect` |
-| `window/src/main.rs` | The new window (Tauri): settings file, game folder, worker threads and the commands the page calls |
-| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `scene.js` is the street sketch, `style.css` the look |
+| `src/bin/` | Developer tools: `cli`, `check`, `inspect`, `licences` |
+| `window/src/main.rs` | The window (Tauri): settings file, game folder, worker threads and the commands the page calls. No file format logic here |
+| `window/src/loader.rs` | Builds Microsoft's WebView2 loader into the app, so no DLL has to sit beside it |
+| `window/ui/` | Its pages: `app.js` draws them and handles clicks, `mods.js` holds the mods library, `store.js` the Store and Hero skins, `skin.js` the Skin editor, `scene.js` is the street sketch (drawn shapes only, no game art), `style.css` the look |
 | `tests/engine.rs` | All tests |
 
-Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. The thread reports back through the `Msg` enum in `main.rs`. Never do slow work inside `update`.
+Apply runs `Game::build` in `pack.rs` on a worker thread, then `vpk::write`. `make` in `window/src/main.rs` does this, and tells the page through the `state` and `note` events.
 
-The new window does the same in `make`, and tells the page through the `state` and `note` events. Until it replaces the old one:
-
-- Keep both windows working, with the same settings file and the same packs.
 - The page never decides what goes in a pack. It sends the whole `Config` to `set`, and asks `aim` for crosshair codes and shapes.
 - The page is plain HTML, CSS and JavaScript, with no libraries and no code loaded from the internet. Put user text, and everything from a website, through `esc` before it goes into HTML.
 - Use the colour variables in `style.css`, not fixed colours, or the page won't follow the window's colour themes.
@@ -56,8 +52,8 @@ The new window does the same in `make`, and tells the page through the `state` a
 
 ```sh
 cargo test                                  # game-file checks are skipped without AIMLOCK_GAME
-cargo build --release --bin aimlock         # the app
-cargo build --release -p aimlock-window     # the new window, needs WebView2Loader.dll beside it
+cargo build --release -p aimlock-window     # the app, target/release/aimlock.exe
+cargo run --release --bin licences -- <folder>   # the licences that go with it
 cargo run --release --bin cli -- <citadel folder> <config.json> <out.vpk>   # build a pack, no window
 cargo run --release --bin inspect -- <pack.vpk>          # summarise a pack and parse every file in it
 cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the game's KV3 files and compare
@@ -65,7 +61,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 `AIMLOCK_GAME` is the full path to the game's `pak01_dir.vpk`. A config for `cli` can hold any subset of the fields of `Config`, for example `{"colour":[0,255,0],"sky":"PitchBlack"}`.
 
-`build.rs` needs `windres` for Windows builds. Everything also compiles on Linux, which is handy for UI work, but sound playback, Steam detection and Start Deadlock do nothing there.
+The window's `build.rs` needs `windres`. The engine and its tools also compile on Linux, but sound playback, Steam detection and Start Deadlock do nothing there.
 
 ## How the changes work
 
@@ -83,7 +79,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 
 **Crosshair.** Not part of the pack. The app makes a `DL.` code that the player pastes into Deadlock, so it never edits the game's settings files. `Config::same_pack` keeps crosshair edits from asking for a new Apply.
 
-**Mods library.** The files are the truth. A mod is on when its pack is `addons/pakNN_dir.vpk`, and off when it's in `game/citadel/aimlock/`. `library.json` in that folder holds only names, where a mod came from, and profiles, so never record there what's on. A pack's id is a checksum of its file list, except our own, which is always `look` because every Apply changes it. On, off, order and profiles all go through `mods::arrange`, which undoes every rename if one fails. "Start without mods" comments out the addons line in `gameinfo.gi`, and "Start Deadlock" restores it. Archives are opened with the `tar.exe` in Windows.
+**Mods library.** The files are the truth. A mod is on when its pack is `addons/pakNN_dir.vpk`, and off when it's in `game/citadel/aimlock/`. `library.json` in that folder holds only names, where a mod came from, and profiles, so never record there what's on. A pack's id is a checksum of its file list, except our own, which is always `look` because every Apply changes it. On, off, order and profiles all go through `mods::arrange`, which undoes every rename if one fails. "Start without mods" comments out the addons line in `gameinfo.gi`, and "Start Deadlock" restores it. Archives are opened with the `tar.exe` in Windows. Mod pictures are saved in `pictures/` when a mod is downloaded or updates are checked, and the page loads them from `http://picture.localhost/`, so opening the library never goes online. Ones GameBanana covers aren't saved.
 
 **Stats.** `window/ui/stats.js` asks deadlock-api.com only while its page is open. Each answer is kept with the player, search or match that asked for it, so a late one can't show under another name. Never pass `force_refetch`. Answers stay in memory; only the chosen player's number and name are saved.
 
@@ -108,7 +104,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - **Colour texture alpha** is the tint mask in `environment_*` shaders, metalness in solid `pbr` and visibility in cut-outs.
 - **KV3 counts matter.** The object and array counts in the header match Valve's own. `check` compares them.
 - **Colour space.** Texture bytes are sRGB. Material tints are treated as linear, see `tex::linear`.
-- **Pack order.** The lower pack number wins a conflict, confirmed in game. `steam::overridden` finds what ours loses, and Apply warns about it.
+- **Pack order.** The lower pack number wins a conflict, confirmed in game. `steam::conflicts` finds packs that share files with ours, and the window warns about the ones that win.
 - **Block counts.** Detailed hero models have hundreds of blocks (Solomon has 640), and the list of materials comes near the end. Never cap the count.
 
 ## Checking your work
@@ -116,8 +112,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - Run `cargo test`. Set `AIMLOCK_GAME` if you have the game. If you don't, say that the game-file checks were skipped.
 - Changed `kv3.rs` or `res.rs`: `check` must report `bad 0`.
 - Changed `pack.rs` or `tex.rs`: build a pack with `cli`, then run `inspect` on it.
-- Changed `src/main.rs`: open the app and look at all five tabs at the minimum window size, 940 × 640.
-- Changed `window/`: open the new window and look at every page at 940 × 640 and maximised.
+- Changed `window/`: open the app and look at every page at 940 × 640 and maximised.
 - A pack that parses can still look wrong. Only claim that something works in Deadlock if a person has seen it there.
 
 ## Style
@@ -127,6 +122,7 @@ cargo run --release --bin check -- <path to pak01_dir.vpk>   # re-encode the gam
 - No compiler warnings.
 - Comments explain why, not what.
 - Interface text uses British spelling ("colour"), plain words and sentence case. Errors say what went wrong and what to do next.
-- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml` and `assets/app.rc`; change both.
+- Update `README.txt` when users will notice a change. The version number is in `Cargo.toml`.
+- Changed dependencies: run `licences`. It stops if a library came without its licence.
 - The licence is MITNC-1.1, in `LICENSE`. Don't change its text, and don't add code or dependencies whose licence conflicts with it, such as the GPL.
 - Keep the name, logo and look original. Don't copy code or assets from other mod tools.

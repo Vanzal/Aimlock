@@ -138,12 +138,14 @@ async function pickSound(id) {
   edits.sounds[id] = hit; saved = ''; render();
 }
 async function saveSkin(file) {
-  const me = opened, id = await invoke('skin_save', { ...place0(), edits, name: skin.name, file });
+  const me = opened, hero = skin.hero, id = await invoke('skin_save', { ...place0(), edits, name: skin.name, file });
   // Nothing comes back when the user closed the file window.
   if (id === null) return;
   if (!id) { if (me === opened) saved = 'file'; return render(); }
   const done = note;
   await mods();
+  // Put on at once, like one from the Store, or the skin it was made from would cover it.
+  if (skins(hero).some(m => m.id === id)) await wear([hero], [id]);
   note ??= done;
   if (me === opened) saved = id;
   render();
