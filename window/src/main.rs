@@ -1,9 +1,13 @@
 //! The window. The page in `ui/` holds the settings and sends every change here; this side saves them and runs the engine.
 #![windows_subsystem = "windows"]
+// GNU's linker can't read the notes for Microsoft's linker in the WebView2 library, and says so on every build.
+#![cfg_attr(target_env = "gnu", allow(linker_messages))]
 use aimlock::{audio, crosshair::Crosshair, mods, pack::{Comp, Config, Detail, Game, Hero, MapTheme}, skin::{Edits, Paint, Picture, Skin}, steam, tex::Rgb, vpk::{self, Vpk}};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
 use tauri::{ipc::Response, window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(all(windows, target_env = "gnu"))]
+mod loader;
 
 type Res<T> = Result<T, String>;
 
