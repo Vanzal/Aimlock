@@ -1,5 +1,5 @@
 Aimlock 1.0.0
-Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, a mod's own page, Stats, the update check and getting mod pictures need internet. Windows 10/11.
+Recolour Deadlock's heroes, map, sky and hit sounds. Only the mods on Home, the Store, Hero skins, a mod's own page, Stats, the update check and getting mod pictures need internet. Windows 10/11.
 
 HOW TO USE
 1. Close Deadlock.
@@ -29,6 +29,7 @@ GOOD TO KNOW
 - Performance switches off things that cost FPS, one by one or with Balanced and Most FPS. The gain depends on your PC. The settings go in Deadlock's gameinfo.gi, and ones CompLock or another tool set there are left alone. "Game default" takes Aimlock's out again. Close Deadlock first. A Deadlock update can remove them, and the page then offers to put them back.
 - The same page edits autoexec.cfg, the commands Deadlock runs when it starts. It points out lines Deadlock doesn't know. The file you had before is kept as autoexec.cfg.aimlock-backup.
 - The Mods library page looks after your other mods. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them earlier or later. A download with several packs is one mod. Its Options button lists them all, so you can switch each one on or off. Ones that replace each other can't be on together. If they're only called pak81 and so on, "Get names" in that menu asks GameBanana for their real names. Where two mods change the same thing, the one that comes first wins, and the Conflicts tab shows which mods those are. "Get missing pictures" and "Check for mod updates" get the pictures and details of your GameBanana mods. Close Deadlock first. Older versions of Windows can't open .7z and .rar files. If yours can't, unpack the file with a program like 7-Zip and add the .vpk file inside.
+- Home shows featured and popular mods from GameBanana. Pick a kind under the banner, or a hero to see mods for them. To keep Aimlock offline when it starts, switch off "Show popular mods on Home" in Settings > About.
 - Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Its hero portraits come from deadlock-api.com. Files that GameBanana's virus scan hasn't cleared are refused. "Check for mod updates" is at the bottom of the window. Click a mod to open its page, with its description, pictures, changelog, comments and files. All but the comments are saved when you download it, so they also open without internet. You can also rename, reinstall or delete the mod there. Reinstall downloads the same file again and puts it back as it came.
 - A profile remembers which mods are on and their order. Save, switch and delete them with the menu in the top left corner.
 - Pictures their authors marked as sensitive are hidden. "Show sensitive pictures" on the Settings page, or in the Store, shows them everywhere in Aimlock.

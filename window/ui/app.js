@@ -153,12 +153,13 @@ const view = {
     const mine = HITS.filter(([k]) => cfg[k].path).length;
     const own = (lib?.mods || []).filter(m => m.id !== 'look').sort((a, b) => isOn(b) - isOn(a)), count = (i, k, v) => `<div>${icon(i)}<span><small>${k}</small><b>${v}</b></span></div>`;
     const words = { Heroes: 'Solid heroes on a plain, pale map.', Full: 'Solid heroes on a plain, pale map with almost no light or shadow.' }[cfg.comp] || (st.empty ? 'Everything looks the way the game made it.' : 'Your own colours, map and sounds.');
-    return `${head('Home', 'Your look and your mods')}
-<div class="hero"><canvas class="live" data-wide="1"></canvas><div class="t"><h2>${cfg.comp !== 'Off' ? 'Comp mode' : st.empty ? 'The game’s look' : 'Your look'}</h2><p>${words}</p><div class="meta"><span>${paints() ? `${drop(cfg.colour, true)}${hex(cfg.colour)}` : `${icon('Heroes')}Game colours`}</span><span>${icon('Map and sky')}${mapWords()}</span><button data-do="go" data-v="${cfg.comp === 'Off' ? 'Heroes' : 'Comp mode'}">Change look ${icon('Next')}</button></div></div><small>Sketch, not a game screenshot</small></div>
+    const sketch = `<div class="hero"><canvas class="live" data-wide="1"></canvas><div class="t"><h2>${cfg.comp !== 'Off' ? 'Comp mode' : st.empty ? 'The game’s look' : 'Your look'}</h2><p>${words}</p><div class="meta"><span>${paints() ? `${drop(cfg.colour, true)}${hex(cfg.colour)}` : `${icon('Heroes')}Game colours`}</span><span>${icon('Map and sky')}${mapWords()}</span><button data-do="go" data-v="${cfg.comp === 'Off' ? 'Heroes' : 'Comp mode'}">Change look ${icon('Next')}</button></div></div><small>Sketch, not a game screenshot</small></div>`;
+    return `${head('Home', popular() ? 'Featured and popular mods, and your own look' : 'Your look and your mods')}
+${banner(sketch)}
 <div class="counts">${count('Mods library', 'Mods on', lib ? lib.mods.filter(isOn).length : '–')}${count('Again', 'Updates', checked ? Object.keys(fresh).length : 'Not checked')}${count('Copies', 'Conflicts', lib ? lib.mods.filter(m => inTab(m, 'clash')).length : '–')}<div class="acts"><button class="btn" data-do="profiles" ${lib ? '' : 'disabled'}>${icon('People')}Manage profiles</button><button class="btn main" data-do="go" data-v="Store">Browse the Store ${icon('Next')}</button></div></div>
-<div class="row title"><h2>Your mods</h2><button class="link" data-do="go" data-v="Mods library">See all ${icon('Next')}</button></div>
-${own.length ? `<div class="reel">${own.slice(0, 12).map(modTile).join('')}</div>` : `<div class="box"><p>${!st.game ? 'Your mods appear here once Deadlock is found.' : lib ? 'You have no mods yet. Add one in the Mods library, or look in the Store.' : 'Looking at your mods…'}</p></div>`}
-<div class="row title"><h2>Change your look</h2></div>
+${popular() && front.error ? failedBox(front.error, 'restock') : ''}${popular() && !front.error ? `${st.heroes.length ? mugs() : ''}${shelf(SHELVES[0])}` : ''}
+${own.length ? rail('reel-own', 'Mods library', 'Your mods', own.slice(0, 12).map(modTile).join(''), `<button class="link" data-do="go" data-v="Mods library">See all ${icon('Next')}</button>`) : `<div class="row title"><h2>${icon('Mods library')}Your mods</h2></div><div class="box"><p>${!st.game ? 'Your mods appear here once Deadlock is found.' : lib ? 'You have no mods yet. Add one in the Mods library, or look in the Store.' : 'Looking at your mods…'}</p></div>`}
+<div class="row title"><h2>${icon('Palette')}Change your look</h2></div>
 <div class="cards">
 <button class="card" data-do="go" data-v="Heroes"><canvas class="pic" data-draw="${attr({ ...looks(), hero: paints() ? cfg.colour : PLAIN })}"></canvas><div><b>Heroes</b><span>${heroWords()}</span></div></button>
 <button class="card" data-do="go" data-v="Map and sky"><canvas class="pic" data-draw="${attr({ ...looks(), hero: null })}"></canvas><div><b>Map</b><span>${mapWords()}</span></div></button>
@@ -226,7 +227,7 @@ ${has ? `<div class="more">${pct('Volume', `volume-${k}`, h.volume, 200)}${slide
       'Window colours': () => box('Window colours', 'These only change Aimlock’s window, not Deadlock.', `<div class="chips below">${THEMES.map(t => `<button class="chip" data-do="theme" data-v="${t}" data-theme="${t}" aria-pressed="${document.documentElement.dataset.theme === t}"><i></i>${t}</button>`).join('')}</div>`),
       'Sensitive pictures': () => box('Sensitive pictures', 'Some authors mark their mod’s pictures as sensitive, often for nudity. Turning this on shows them in the Store, Hero skins and Mods library, and gets the missing ones from GameBanana.', bareSwitch()),
       About: () => box(`Aimlock ${info.version}`, 'Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.', '<p>This window’s layout follows Deadlock Mod Manager. None of its code or artwork is used here.</p>')
-        + box('Going online', 'Aimlock only goes online when you ask it to.', '<p>The Store, Hero skins and a mod’s own page ask GameBanana. So do checking for updates, getting missing pictures or names, bringing mods over and switching on sensitive pictures. Stats and the hero portraits come from deadlock-api.com.</p>'),
+        + box('Going online', 'Home shows featured and popular mods from GameBanana. Apart from that, Aimlock only goes online when you ask it to.', `${toggle('Show popular mods on Home', 'popular', popular())}<p>The Store, Hero skins and a mod’s own page ask GameBanana. So do checking for updates, getting missing pictures or names, bringing mods over and switching on sensitive pictures. Stats and the hero portraits come from deadlock-api.com.</p>`),
     };
     return `${head('Settings', '')}<div class="panels"><div class="subnav" role="group" aria-label="Settings">${PANELS.map(([h, l]) => `<h2>${h}</h2>${l.map(([n, i]) => `<button data-do="panel" data-v="${n}" aria-pressed="${n === panel}">${icon(i)}${n}</button>`).join('')}`).join('')}</div><div>${body[panel]()}</div></div>`;
   },
@@ -407,5 +408,6 @@ addEventListener('resize', () => { if (cfg) paint(); });
   if (!st.game && note) page = 'Settings';
   render();
   mods();
+  enter[page]?.();
   editAim();
 })();
