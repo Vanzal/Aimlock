@@ -226,7 +226,7 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 
 /// Something to do to the mods. `Add` without files asks for some.
 #[derive(Deserialize)]
-enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(Vec<String>), Rename(Vec<String>, String), Profile(String, bool), BringOver(bool), Pictures(bool) }
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(Vec<String>), Rename(Vec<String>, String), Profile(String, bool), BringOver(bool), Pictures(bool), Names(String) }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
 fn begin(app: &AppHandle, words: &str) -> Res<()> {
@@ -250,7 +250,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
         j => j,
     };
     if let Some(job) = job {
-        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", Job::Pictures(_) => "Getting pictures", _ => "Updating your mods" })?;
+        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", Job::Pictures(_) => "Getting pictures", Job::Names(_) => "Getting names", _ => "Updating your mods" })?;
         let r = change(&app, &g, job);
         end(&app);
         match r? { t if t.is_empty() => {} t => say(&app, t, "ok") }
@@ -260,7 +260,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
     Ok(Mods { list, profiles })
 }
 fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
-    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver(_) | Job::Pictures(_));
+    let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver(_) | Job::Pictures(_) | Job::Names(_));
     if moves && steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
     let done = match job {
         Job::Arrange(want) => mods::arrange(g, &want).map(|_| String::new()),
@@ -281,6 +281,7 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
             format!("Brought over {n} packs. From now on, change them here and not in Deadlock Mod Manager.")
         }),
         Job::Pictures(bare) => mods::pictures(g, bare).map(|_| String::new()),
+        Job::Names(set) => mods::names(g, &set).map(|_| String::new()),
     }?;
     if moves { steam::ensure_gameinfo(g)?; }
     Ok(done)

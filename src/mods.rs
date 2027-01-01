@@ -108,6 +108,9 @@ fn labels(found: &[PathBuf], top: &Path) -> Vec<String> {
     names.iter().zip(found).map(|(n, p)| if n.is_empty() { stem(p) } else if names.iter().filter(|x| *x == n).count() > 1 { format!("{n} - {}", stem(p)) } else { n.clone() }).collect()
 }
 
+/// The numbered parts of a pack aren't packs themselves.
+fn whole(p: &Path) -> bool { let s = stem(p); !s.rsplit_once('_').is_some_and(|(_, n)| n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit())) || file_name(p).to_ascii_lowercase().ends_with("_dir.vpk") }
+
 /// Files other mod programs say are theirs, by file name.
 struct Claims { complock: HashMap<String, (String, u64)>, dmm: HashMap<String, Known> }
 fn claims(citadel: &Path) -> Claims {
@@ -322,8 +325,7 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
         }
         found.sort();
     } else { found.push(file.into()); }
-    // The numbered parts of a pack aren't packs themselves.
-    found.retain(|p| { let s = stem(p); !s.rsplit_once('_').is_some_and(|(_, n)| n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit())) || file_name(p).to_ascii_lowercase().ends_with("_dir.vpk") });
+    found.retain(|p| whole(p));
     if found.is_empty() { return Err(format!("{} has no mod pack (.vpk) inside.", file_name(file))); }
     let mut l = library(citadel)?;
     let old = packs(citadel, &l);
@@ -497,6 +499,29 @@ const OFFLINE: &str = "Couldn't reach GameBanana. Check your internet connection
 fn about(id: u64, sound: bool) -> Res<serde_json::Value> {
     let r = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/{}/{id}/ProfilePage", if sound { "Sound" } else { "Mod" })).output().map_err(|_| OFFLINE)?;
     serde_json::from_slice(&r.stdout).map_err(|_| OFFLINE.into())
+}
+
+/// Names the options of a mod that was downloaded before they had any. GameBanana lists what's in each download, so it needn't be fetched again.
+pub fn names(citadel: &Path, set: &str) -> Res<()> {
+    let from = packs(citadel, &library(citadel)?).into_iter().find(|p| p.item.set == set).and_then(|p| p.item.from).filter(|f| f.file > 0).ok_or("Aimlock doesn't know which download this mod came from. Install it from the Store again to get the names.")?;
+    let r = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/File/{}/RawFileList", from.file)).output().map_err(|_| OFFLINE)?;
+    // With -f, 22 is an answer that says no.
+    if r.status.code() == Some(22) { return Err("GameBanana couldn't list what's in this download. The author may have removed it.".into()); }
+    if !r.status.success() { return Err(OFFLINE.into()); }
+    name_parts(citadel, set, &String::from_utf8_lossy(&r.stdout))
+}
+/// The same, from a list of the files in the download. Only options still called after their file get a name.
+pub fn name_parts(citadel: &Path, set: &str, files: &str) -> Res<()> {
+    let found: Vec<PathBuf> = files.lines().map(|f| PathBuf::from(f.trim())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vpk")) && whole(p)).collect();
+    let called = if found.is_empty() { vec![] } else { labels(&found, Path::new("")) };
+    let (mut l, mut any) = (library(citadel)?, false);
+    for i in packs(citadel, &l).into_iter().map(|p| p.item).filter(|i| i.set == set && i.owner.is_none()) {
+        // Two packs with the same file name can't be told apart.
+        let mut same = found.iter().zip(&called).filter(|(p, _)| stem(p) == i.part);
+        let (Some((_, name)), None) = (same.next(), same.next()) else { continue };
+        if let Some(k) = l.packs.get_mut(&i.id).filter(|_| *name != i.part) { (k.name, k.part, any) = (i.title, name.clone(), true); }
+    }
+    if any { save(citadel, &l) } else { Err("The author didn't name the options in this download.".into()) }
 }
 
 /// Pictures are kept here, one for each mod, so the library can show them without going online.

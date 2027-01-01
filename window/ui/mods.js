@@ -2,7 +2,7 @@
 'use strict';
 // What `library` last returned, the mod waiting for a second click on Delete, and the name typed for a new profile.
 let lib = null, doomed = '', called = '';
-// The mod whose options menu is open, and the options switched on in it so far. Nothing moves until they're saved.
+// The mod whose options menu is open, the options switched on in it so far, and why their names couldn't be had. Nothing moves until they're saved.
 let opts = null;
 // Mods with something newer on GameBanana, by `set`: the file to get, or 0 if there are several to pick from.
 let fresh = {};
@@ -122,7 +122,8 @@ function sheet() {
   };
   put(d, `<h3 id="optname">Options of ${esc(m.name)}</h3><p>Switch on the ones you want. Some replace each other, so switching one on switches the other off.</p>
 <div class="list">${list.map(row).join('')}</div>${under ? `<p class="warn">“${esc(name(bare))}” goes on top of “${esc(name(under))}”, which is off. It may look wrong on its own.</p>` : ''}
-<div class="btns"><span class="sp"></span><button class="btn" data-do="optclose">Cancel</button><button class="btn main" data-do="optsave" ${st.busy || !on.size && !isOn(m) ? 'disabled' : ''}>${!isOn(m) ? 'Turn on' : on.size ? 'Save' : 'Turn off'}</button></div>`);
+${opts.said ? `<p class="warn">${esc(opts.said)}</p>` : ''}
+<div class="btns">${m.parts.some(p => p.from?.file && /^pak\d+$/i.test(p.part)) ? `<button class="btn" data-do="optnames" title="From GameBanana" ${st.busy ? 'disabled' : ''}>Get names</button>` : ''}<span class="sp"></span><button class="btn" data-do="optclose">Cancel</button><button class="btn main" data-do="optsave" ${st.busy || !on.size && !isOn(m) ? 'disabled' : ''}>${!isOn(m) ? 'Turn on' : on.size ? 'Save' : 'Turn off'}</button></div>`);
   if (!d.open) d.showModal();
 }
 const modPages = {
@@ -167,6 +168,13 @@ const modActs = {
   modon: id => { const m = modOf(id); return mods({ Arrange: isOn(m) ? lib.list.filter(p => isOn(p) && p.set !== id).map(p => p.id) : [...onIds(), ...stack(chosen(m)).map(p => p.id)] }); },
   options: id => { pickOptions(modOf(id)); render(); }, optclose: () => { opts = null; render(); },
   option: id => { const { on, set } = opts; if (!on.delete(id)) { on.add(id); for (const r of modOf(set).parts.find(p => p.id === id).rivals) on.delete(r); } render(); },
+  optnames: async () => {
+    const menu = opts;
+    menu.said = ''; note = null;
+    await mods({ Names: menu.set });
+    // The bar for messages is behind the menu.
+    if (note && opts === menu) { menu.said = note.text; note = null; render(); }
+  },
   optsave: () => {
     const { on, set } = opts, m = modOf(set), picks = stack(m.parts.filter(p => on.has(p.id))), rest = lib.list.filter(p => isOn(p) && !p.owner && p.set !== set);
     opts = null; render();
