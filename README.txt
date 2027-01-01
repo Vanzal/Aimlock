@@ -1,18 +1,18 @@
 Aimlock 1.0.0
-Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, Stats, the update check and getting mod pictures need internet. Windows 10/11.
+Recolour Deadlock's heroes, map, sky and hit sounds. Only the Store, Hero skins, a mod's own page, Stats, the update check and getting mod pictures need internet. Windows 10/11.
 
 HOW TO USE
 1. Close Deadlock.
-2. Run Aimlock-Setup.exe, then open Aimlock from the Start menu. If you'd rather not install anything, run aimlock.exe by itself. Aimlock finds Deadlock through Steam. If it can't, open the Pack and game folder page and choose the Deadlock folder.
+2. Run Aimlock-Setup.exe, then open Aimlock from the Start menu. If you'd rather not install anything, run aimlock.exe by itself. Aimlock finds Deadlock through Steam. If it can't, open Settings and choose the Deadlock folder.
 3. Pick your colours, map, sky, texture detail and sounds, or switch on comp mode.
-4. Click Apply, then Start Deadlock. After that first time, the button says Apply changes.
+4. Click Apply at the top, then Start Deadlock. Apply only shows while something has changed.
 5. For a crosshair, design one on the Crosshair page and click Copy code. In Deadlock, open Settings, Game, Reticle and click "Paste & apply code".
 
 GOOD TO KNOW
 - The street is a sketch of your colours, not a game screenshot. The game will look different.
 - Everything goes into one addon pack (pakNN_dir.vpk) in Deadlock's addons folder. The first free number is used, and other mods are never changed.
 - If another mod changes the same files and has a lower pack number, its version shows instead of Aimlock's. Mods that remove cloth or simplify the map do this. The Mods library shows which ones, and you can move Aimlock's look above them there or turn them off.
-- Remove pack (on the Pack and game folder page) deletes only Aimlock's own pack.
+- Remove pack (in Settings, under Your pack) deletes only Aimlock's own pack.
 - If addons aren't switched on in gameinfo.gi, Aimlock adds the line and keeps a copy as gameinfo.gi.aimlock-backup.
 - The pack is built from your installed game files. After a Deadlock update, open Aimlock and apply again.
 - Map themes also paint the practice maps and the winter snow.
@@ -25,11 +25,12 @@ GOOD TO KNOW
 - The crosshair isn't part of the pack. Apply and Remove pack don't change it.
 - Settings are saved in %APPDATA%\Aimlock. The window keeps its working files in %LOCALAPPDATA%\Aimlock. Those are safe to delete, but the window forgets what you picked on the Settings page.
 - Aimlock's window uses Microsoft Edge WebView2, which is part of Windows 11 and most copies of Windows 10. If it's missing, Aimlock tells you when it starts.
-- The window comes in five colours. Pick one on the Settings page.
+- The window comes in five colours. Pick one in Settings. "Collapse menu" shrinks the menu on the left to its icons.
 - Performance switches off things that cost FPS, one by one or with Balanced and Most FPS. The gain depends on your PC. The settings go in Deadlock's gameinfo.gi, and ones CompLock or another tool set there are left alone. "Game default" takes Aimlock's out again. Close Deadlock first. A Deadlock update can remove them, and the page then offers to put them back.
 - The same page edits autoexec.cfg, the commands Deadlock runs when it starts. It points out lines Deadlock doesn't know. The file you had before is kept as autoexec.cfg.aimlock-backup.
-- The Mods library page looks after your other mods. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them earlier or later. A download with several packs is one mod. Its Options button lists them all, so you can switch each one on or off. Ones that replace each other can't be on together. If they're only called pak81 and so on, "Get names" in that menu asks GameBanana for their real names. Where two mods change the same thing, the one that comes first wins, and the Conflicts tab shows which mods those are. "Get missing pictures" and "Check for updates" get the pictures of your GameBanana mods. Close Deadlock first. Older versions of Windows can't open .7z and .rar files. If yours can't, unpack the file with a program like 7-Zip and add the .vpk file inside.
-- Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Its hero portraits come from deadlock-api.com. Files that GameBanana's virus scan hasn't cleared are refused. "Check for updates" is on the Mods library page.
+- The Mods library page looks after your other mods. Drop .vpk, .zip, .7z or .rar files on the window to add mods, then switch them on and off or move them earlier or later. A download with several packs is one mod. Its Options button lists them all, so you can switch each one on or off. Ones that replace each other can't be on together. If they're only called pak81 and so on, "Get names" in that menu asks GameBanana for their real names. Where two mods change the same thing, the one that comes first wins, and the Conflicts tab shows which mods those are. "Get missing pictures" and "Check for mod updates" get the pictures of your GameBanana mods. Close Deadlock first. Older versions of Windows can't open .7z and .rar files. If yours can't, unpack the file with a program like 7-Zip and add the .vpk file inside.
+- Store finds mods and sounds on GameBanana and installs them. Hero skins picks a skin for each hero, or shuffles them all. Its hero portraits come from deadlock-api.com. Files that GameBanana's virus scan hasn't cleared are refused. "Check for mod updates" is at the bottom of the window. Click a mod to open its page, which asks GameBanana for its description, pictures, changelog, comments and files. You can also rename, reinstall or delete the mod there. Reinstall downloads the same file again and puts it back as it came.
+- A profile remembers which mods are on and their order. Save, switch and delete them with the menu in the top left corner.
 - Pictures their authors marked as sensitive are hidden. "Show sensitive pictures" on the Settings page, or in the Store, shows them everywhere in Aimlock.
 - Skin editor starts from a hero's normal look or a skin you have. Change its colours, portraits and sounds, and save it as a new mod. The skin you start from is never changed. Pictures must be PNG. Parts a hero shares with another keep their colours.
 - Stats shows a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards. It comes from deadlock-api.com, a community site, and is only fetched when you open the page or click something on it. Some players and matches may be missing.
@@ -42,4 +43,4 @@ GOOD TO KNOW
 
 Not affiliated with Valve. Valve doesn't officially support Deadlock mods, so use them at your own risk.
 Aimlock's licence is in LICENSE. The licences of the work it's built with are in THIRD-PARTY.txt and Rust.html.
-The window's style was inspired by Deadlock Mod Manager. None of its code or artwork is used here.
+The window's layout follows Deadlock Mod Manager. None of its code or artwork is used here.

@@ -4,16 +4,16 @@
 //! recognised by its contents. `library.json` only holds names, origins, picked options and profiles, so a crash or another manager can't make it wrong.
 use crate::{pack::Hero, steam::{self, windows_tool}, vpk::{self, Res, Vpk}};
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, HashMap, HashSet}, fs, path::{Path, PathBuf}, time::UNIX_EPOCH};
+use std::{collections::{BTreeMap, HashMap, HashSet}, fs, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
 /// Our own pack changes with every Apply, so it goes by this name instead of its contents.
 pub const LOOK: &str = "look";
 const DMM: &str = "Deadlock Mod Manager";
 
-/// Where a mod was downloaded: GameBanana's numbers for the mod and the file, and the date of the mod's newest file at the time. Sounds are numbered separately there.
+/// Where a mod was downloaded: GameBanana's numbers for the mod and the file, the date of the mod's newest file at the time, and who made it. Sounds are numbered separately there.
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct From { pub id: u64, pub file: u64, pub sound: bool, pub date: u64, pub image: String }
+pub struct From { pub id: u64, pub file: u64, pub sound: bool, pub date: u64, pub image: String, pub by: String }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Known {
@@ -24,6 +24,8 @@ struct Known {
     set: String,
     /// Whether this pack comes back when its mod is turned on again.
     pick: bool,
+    /// When its files were put here, in seconds since 1970. 0 in lists from before this was kept.
+    added: u64,
 }
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,7 +36,7 @@ struct Library { packs: BTreeMap<String, Known>, profiles: Vec<Profile> }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
-    pub id: String, pub name: String, pub from: Option<From>, pub size: u64,
+    pub id: String, pub name: String, pub from: Option<From>, pub size: u64, pub added: u64,
     /// The packs of one download are one mod with options: they share `set` and `title`, and `part` tells them apart.
     pub set: String, pub title: String, pub part: String,
     /// The options that go on with the mod.
@@ -126,12 +128,12 @@ fn claims(citadel: &Path) -> Claims {
         for (id, m) in mods {
             let known = state["state"]["localMods"].as_array().into_iter().flatten().find(|x| x["remoteId"].as_str() == Some(id));
             let name = known.and_then(|k| k["name"].as_str()).map_or_else(|| format!("Mod {id}"), Into::into);
-            let image = known.and_then(|k| k["images"][0].as_str()).unwrap_or_default().to_string();
+            let [image, by] = ["/images/0", "/author"].map(|k| known.and_then(|m| m.pointer(k)?.as_str()).unwrap_or_default().to_string());
             let files: Vec<&str> = ["currentVpks", "disabledVpks"].iter().flat_map(|k| m[*k].as_array().into_iter().flatten()).filter_map(|f| f.as_str()).collect();
             for f in &files {
                 let own = stem(Path::new(f));
                 let name = if files.len() > 1 { format!("{name} ({})", own.strip_prefix(&format!("{id}_")).unwrap_or(&own)) } else { name.clone() };
-                dmm.insert(f.to_ascii_lowercase(), Known { name, from: id.parse().ok().map(|id| From { id, image: image.clone(), ..From::default() }), ..Known::default() });
+                dmm.insert(f.to_ascii_lowercase(), Known { name, from: id.parse().ok().map(|id| From { id, image: image.clone(), by: by.clone(), ..From::default() }), ..Known::default() });
             }
         }
     }
@@ -162,8 +164,8 @@ fn packs(citadel: &Path, l: &Library) -> Vec<Pack> {
         if copy || vpk.is_none() { owner = Some(if copy { "Copy of another pack" } else { "Not readable" }); id = file; }
         let (own, part) = (known.filter(|_| owner.is_none()), known.map_or(String::new(), |k| k.part.clone()));
         let set = own.and_then(|k| k.from.as_ref().map(|f| format!("{}-{}", shot(f), f.file)).or((!k.set.is_empty()).then(|| k.set.clone()))).unwrap_or_else(|| id.clone());
-        let (name, pick) = (if part.is_empty() { title.clone() } else { format!("{title} ({part})") }, own.is_some_and(|k| k.pick));
-        out.push(Pack { item: Item { id, name, from, size, set, title, part, pick, rivals: vec![], over: vec![], picture: None, slot, owner, heroes: vec![], kinds: vec![], loses: vec![] }, path, vpk });
+        let (name, pick, added) = (if part.is_empty() { title.clone() } else { format!("{title} ({part})") }, own.is_some_and(|k| k.pick), own.map_or(0, |k| k.added));
+        out.push(Pack { item: Item { id, name, from, size, added, set, title, part, pick, rivals: vec![], over: vec![], picture: None, slot, owner, heroes: vec![], kinds: vec![], loses: vec![] }, path, vpk });
     }
     for of in sets(&out) {
         if of.iter().any(|i| out[*i].item.slot.is_some()) { for i in &of { out[*i].item.pick = out[*i].item.slot.is_some(); } }
@@ -294,10 +296,11 @@ fn copy(f: &Path, to: &Path) -> std::io::Result<()> {
     let part = to.with_extension("tmp");
     fs::copy(f, &part).and_then(|_| fs::rename(&part, to)).inspect_err(|_| { let _ = fs::remove_file(&part); })
 }
+fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 fn active(all: &[Pack]) -> Vec<String> { all.iter().filter(|p| p.item.slot.is_some()).map(|p| p.item.id.clone()).collect() }
 
 /// Adds a pack, or every pack inside an archive as one mod with options, and turns it on. Of those only the main one goes on, and the player picks the rest.
-/// With `replace`, the new packs take the place of that one and of any others from the same download. Options that were picked before stay picked.
+/// With `replace`, the new packs take the place of that one and of any others from the same download. Options that were picked before stay picked. Replacing a download with itself puts its files back as they came.
 pub fn add(citadel: &Path, file: &Path, name: &str, from: Option<From>, replace: Option<&str>) -> Res<Vec<String>> {
     let tmp = home(citadel).join("unpacking");
     let _ = fs::remove_dir_all(&tmp);
@@ -357,10 +360,12 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
     let key = from.as_ref().map_or_else(|| ids[0].clone(), |f| format!("{}-{}", shot(f), f.file));
     let title = old.iter().map(|o| &o.item).find(|i| i.set == key && ids.contains(&i.id)).map_or(name, |i| i.title.as_str());
     for ((_, _, id, files), part) in found.into_iter().zip(parts_of) {
-        if !old.iter().any(|o| o.item.id == id) {
+        let was = old.iter().find(|o| o.item.id == id);
+        let new = was.is_none() || gone.iter().any(|g| g.id == id);
+        if new {
             // The listing goes last, so a pack never shows up before its parts are there.
             for (f, end) in files.into_iter().rev() {
-                let to = home(citadel).join(format!("{id}{end}"));
+                let to = was.map_or_else(|| home(citadel).join(format!("{id}{end}")), |o| o.path.with_file_name(format!("{}{end}", stem(&o.path))));
                 // What was unpacked, downloaded or made in our own folder is ours to move.
                 if f.starts_with(home(citadel)) { fs::rename(&f, &to) } else { copy(&f, &to) }.map_err(|e| format!("Couldn't copy {}: {e}", file_name(&f)))?;
             }
@@ -368,6 +373,7 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
         let known = l.packs.entry(id.clone()).or_insert_with(|| Known { name: name.into(), ..Known::default() });
         if !part.is_empty() { (known.name, known.part, known.set) = (title.into(), part, ids[0].clone()); }
         if from.is_some() { known.from = from.clone(); }
+        if new { known.added = now(); }
         known.pick = on.contains(&id);
     }
     save(citadel, &l)?;
@@ -469,6 +475,7 @@ pub fn bring_over(citadel: &Path) -> Res<usize> {
         // When it was put here stands in for the upload date, which isn't recorded.
         let made = fs::metadata(&path).and_then(|m| m.created()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
         if let Some(f) = &mut known.from { f.date = made; }
+        known.added = made;
         if steam::slot(&path).is_none() {
             for (f, end) in parts(&path, &v).into_iter().rev() {
                 let to = home(citadel).join(format!("{id}{end}"));
@@ -537,19 +544,32 @@ fn shot_url(page: &serde_json::Value) -> Option<(String, &'static str)> {
     let url = format!("{}/{}", pic["_sBaseUrl"].as_str()?, pic["_sFile530"].as_str().or(pic["_sFile"].as_str())?);
     url.starts_with("https://images.gamebanana.com/").then_some((url, if page["_sInitialVisibility"] == "show" { "" } else { COVERED }))
 }
+fn author(page: &serde_json::Value) -> String { page["_aSubmitter"]["_sName"].as_str().unwrap_or_default().into() }
 /// A mod works without its picture, so one that can't be saved is left for the next time.
 fn save_shot(citadel: &Path, name: &str, url: &str) {
     let (to, part) = (shots(citadel).join(name), shots(citadel).join(format!("{name}.tmp")));
     let got = fs::create_dir_all(shots(citadel)).is_ok() && curl().args(["--max-redirs", "0", "--max-time", "30", "--max-filesize", "8000000"]).arg("-o").arg(&part).arg(url).output().is_ok_and(|r| r.status.success());
     if !got || fs::rename(&part, &to).is_err() { let _ = fs::remove_file(&part); }
 }
-/// Gets the pictures that are missing. Sensitive ones only with `bare`.
+/// Gets the pictures and authors that are missing. Sensitive pictures only with `bare`.
 pub fn pictures(citadel: &Path, bare: bool) -> Res<()> {
-    let want: BTreeMap<String, From> = packs(citadel, &library(citadel)?).into_iter().filter_map(|p| p.item.from).filter(|f| saved(citadel, f).is_none()).map(|f| (shot(&f), f)).collect();
-    for few in want.iter().collect::<Vec<_>>().chunks(6) {
-        std::thread::scope(|s| for (n, f) in few { s.spawn(move || if let Some((u, end)) = about(f.id, f.sound).ok().and_then(|p| shot_url(&p)).filter(|p| bare || p.1.is_empty()) { save_shot(citadel, &format!("{n}{end}"), &u) }); });
+    let (mut l, mut by) = (library(citadel)?, HashMap::new());
+    let want: BTreeMap<String, From> = packs(citadel, &l).into_iter().filter_map(|p| p.item.from).filter(|f| f.by.is_empty() || saved(citadel, f).is_none()).map(|f| (shot(&f), f)).collect();
+    for few in want.into_iter().collect::<Vec<_>>().chunks(6) {
+        std::thread::scope(|s| {
+            let asked: Vec<_> = few.iter().map(|(n, f)| s.spawn(move || {
+                let page = about(f.id, f.sound).ok()?;
+                if let Some((u, end)) = shot_url(&page).filter(|p| (bare || p.1.is_empty()) && saved(citadel, f).is_none()) { save_shot(citadel, &format!("{n}{end}"), &u); }
+                Some((n.clone(), author(&page)))
+            })).collect();
+            by.extend(asked.into_iter().filter_map(|t| t.join().ok().flatten()));
+        });
     }
-    Ok(())
+    let mut any = false;
+    for f in l.packs.values_mut().filter_map(|k| k.from.as_mut()).filter(|f| f.by.is_empty()) {
+        if let Some(b) = by.get(&shot(f)).filter(|b| !b.is_empty()) { (f.by, any) = (b.clone(), true); }
+    }
+    if any { save(citadel, &l) } else { Ok(()) }
 }
 /// A saved picture. The name comes from an address, so it mustn't lead out of the folder.
 pub fn picture(citadel: &Path, name: &str) -> Option<Vec<u8>> {
@@ -592,7 +612,7 @@ fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, sound: bool, repl
     let image = pic.iter().find(|p| p.1.is_empty()).map(|p| p.0.clone()).unwrap_or_default();
     // A mod can have several files, so an update is one newer than all of these.
     let date = page["_aFiles"].as_array().into_iter().flatten().filter_map(|f| f["_tsDateAdded"].as_u64()).max().unwrap_or(0);
-    let from = From { id, file, sound, date, image };
+    let from = From { id, file, sound, date, image, by: author(&page) };
     add(citadel, &to, &title, Some(from.clone()), replace)?;
     Ok((title, from, pic))
 }

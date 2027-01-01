@@ -210,9 +210,9 @@ fn choose_game(app: AppHandle, window: WebviewWindow) {
 fn find_game(app: AppHandle) { match steam::detect() { Some(g) => open_game(&app, g), None => say(&app, "Deadlock wasn't found in your Steam libraries.", "warn") } }
 #[tauri::command(async)]
 fn open_addons(app: AppHandle) { let g = state(&app).game.clone(); if let Some(g) = g { steam::launch(&g.join("addons").to_string_lossy()); } }
-/// Opens a mod's page in the browser. It takes the number only, so the page can't open anything else.
+/// Opens a mod's page in the browser. It takes a kind and a number only, so the page can't open anything else.
 #[tauri::command(async)]
-fn open_page(id: u64, sound: bool) { steam::launch(&format!("https://gamebanana.com/{}/{id}", if sound { "sounds" } else { "mods" })); }
+fn open_page(kind: String, id: u64) { if ["mods", "sounds", "members"].contains(&kind.as_str()) { steam::launch(&format!("https://gamebanana.com/{kind}/{id}")); } }
 #[tauri::command(async)]
 fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
     let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;

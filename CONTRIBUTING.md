@@ -10,7 +10,7 @@ Bug reports, test results and code are all welcome. You don't need to be a progr
 - the exact message Aimlock showed, if any
 - your Aimlock version, and whether Deadlock updated recently
 - a screenshot, if something looks wrong in game
-- which settings you used (the Pack and game folder page shows them)
+- which settings you used (Settings shows them under Your pack)
 - any other mods you have installed
 
 First try closing Deadlock and applying again. Game updates often need that.

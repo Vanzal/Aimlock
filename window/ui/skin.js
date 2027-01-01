@@ -2,7 +2,7 @@
 'use strict';
 const ASIS = () => ({ hue: 0, strength: 1, brightness: 1 });
 // The hero, the mod it starts from ('' is the game's own look), and what can be changed there.
-const skin = { hero: '', from: '', parts: null, error: '', name: '', group: '', q: '', page: 1 };
+const skin = { hero: '', from: '', parts: null, error: '', name: '', group: '', q: '', page: 1, tab: 'Colours' };
 let edits = noEdits();
 // Pictures for the canvases by file or portrait, a switch that waits for a yes, and the id of the mod just saved, or 'file'.
 let shots = new Map(), leaving = null, saved = '', opened = 0;
@@ -107,16 +107,18 @@ ${m ? `<p class="ok">Saved as ${esc(m.name)}.${own.includes(m) && worn ? ` ${esc
 }
 modPages['Skin editor'] = () => {
   requestAnimationFrame(drawSkin);
-  const top = '<h1>Skin editor</h1><p class="sub">Make your own version of a hero’s look and save it as a new mod. Only you see it.</p>';
+  const top = head('Skin editor', 'Make your own version of a hero’s look and save it as a new mod. Only you see it.');
   if (!st.heroes.length) return `${top}<p class="sub">Heroes appear here once Deadlock is found.</p>`;
   const name = heroName(skin.hero), p = skin.parts, from = [['', 'The game’s own look'], ...bases(skin.hero).map(m => [m.id, m.name])];
   const start = `<div class="box from"><label><span>Hero</span>${choice('skinhero', 'Hero', st.heroes, skin.hero)}</label><label><span>Start from</span>${choice('skinfrom', 'Start from', from, skin.from)}</label>
 ${leaving ? `<div class="ask"><p class="warn">You haven’t saved your changes to ${esc(name)}. Switching drops them.</p><div class="b"><button class="btn bad" data-do="skinleave">Drop changes</button><button class="btn" data-do="skinstay">Keep editing</button></div></div>` : ''}</div>`;
   if (skin.error) return top + start + failedBox(skin.error, 'skinagain');
   if (!p) return `${top}${start}<p class="sub">Reading ${esc(name)}’s files…</p>`;
+  const benches = [['Colours', 'Colours', 'Heroes'], ...p.pictures.length ? [['Pictures', 'Pictures', 'Picture']] : [], ...p.sounds.length ? [['Sounds', 'Sounds', 'Sounds']] : []], tab = benches.some(b => b[0] === skin.tab) ? skin.tab : 'Colours';
   const notes = [p.shared.length && `Some parts are shared with ${esc(listed(p.shared))} and keep their colours.`, p.moulded && 'Some parts have their colours in the model itself. Only their brightness changes.'].filter(Boolean);
-  return `${top}${start}<div class="split"><div class="${st.busy ? 'off' : ''}" ${st.busy ? 'inert' : ''}>${paintBox('Body', 'Body colours')}${paintBox('Weapon', 'Weapon colours')}${notes.length ? `<p class="sub">${notes.join(' ')}</p>` : ''}${pictureBox()}${soundBox()}</div>
-<div class="stage skinview">${flatView('Body', 'Body')}${flatView('Weapon', 'Weapon')}<p>The painted surfaces laid flat, not the hero as seen in the game.</p>${savePane()}</div></div>`;
+  return `${top}${start}<div class="bench"><div class="${st.busy ? 'off' : ''}" ${st.busy ? 'inert' : ''}>${segs('skintab', benches, tab, 'What to change')}${tab === 'Pictures' ? pictureBox() : tab === 'Sounds' ? soundBox() : `${paintBox('Body', 'Body colours')}${paintBox('Weapon', 'Weapon colours')}${notes.length ? `<p class="sub">${notes.join(' ')}</p>` : ''}`}</div>
+<div class="stage skinview">${flatView('Body', 'Body')}${flatView('Weapon', 'Weapon')}<p>The painted surfaces laid flat, not the hero as seen in the game.</p></div>
+<div class="box props"><h3>Your skin</h3>${savePane()}</div></div>`;
 };
 
 // ---- Input ----
@@ -174,6 +176,7 @@ document.addEventListener('input', e => {
   h[m[2]] = m[2] === 'volume' ? e.target.value / 100 : +e.target.value; saved = ''; render();
 });
 Object.assign(modActs, {
+  skintab: v => { skin.tab = v; render(); },
   skinleave: () => openSkin(...leaving), skinstay: () => { leaving = null; render(); }, skinagain: () => openSkin(skin.hero, skin.from),
   skinreset: v => { edits[v] = ASIS(); saved = ''; render(); }, skinturn: v => { skin.page = +v; render(); },
   skinpic: pickPicture, skinunpic: v => { delete edits.pictures[v]; saved = ''; render(); },

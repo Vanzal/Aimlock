@@ -4,11 +4,11 @@
 let lib = null, doomed = '', called = '';
 // The mod whose options menu is open, the options switched on in it so far, and why their names couldn't be had. Nothing moves until they're saved.
 let opts = null;
-// Mods with something newer on GameBanana, by `set`: the file to get, or 0 if there are several to pick from.
-let fresh = {};
+// Mods with something newer on GameBanana, by `set`: the file to get, or 0 if there are several to pick from. And whether anyone asked yet.
+let fresh = {}, checked = false;
 // What the library page shows: words to look for, a hero, a kind, a tab, and whether it's a list instead of cards.
 const sift = { q: '', hero: '', kind: '', tab: '', list: localStorage.modlist === '1' };
-const TABS = [['', 'All'], ['on', 'On'], ['off', 'Off'], ['clash', 'Conflicts']];
+const TABS = [['', 'All'], ['on', 'On'], ['off', 'Off'], ['clash', 'Conflicts', 'Copies']];
 const isOn = m => m.slot !== null, onIds = () => lib.list.filter(isOn).map(m => m.id);
 // `lib.list` has every pack. `lib.mods` has one entry for all packs of a download, which are its options, in `parts`.
 function grouped(list) {
@@ -37,10 +37,11 @@ function inOrder(l) {
   return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
 const kindsOf = m => m.kinds.length ? m.kinds : ['Other'];
+const by = m => m.from?.by || '';
 const covers = m => lib.mods.filter(x => x.loses.some(l => l[0] === m.id));
 const inTab = (m, t) => !t || (t === 'on' ? isOn(m) : t === 'off' ? !isOn(m) : m.loses.length > 0 || covers(m).length > 0);
 function fits(m) {
-  const all = [m.name, ...m.parts.map(p => p.name), ...m.heroes.map(heroName), ...kindsOf(m)].join(' ').toLowerCase();
+  const all = [m.name, by(m), ...m.parts.map(p => p.name), ...m.heroes.map(heroName), ...kindsOf(m)].join(' ').toLowerCase();
   return inTab(m, sift.tab) && (!sift.hero || m.heroes.includes(sift.hero)) && (!sift.kind || kindsOf(m).includes(sift.kind)) && sift.q.toLowerCase().split(/\s+/).every(w => all.includes(w));
 }
 // The mod shown before or after this one that Aimlock may move. Packs of other programs keep their numbers.
@@ -87,13 +88,13 @@ const modPic = m => face(m) ? `<img src="${esc(face(m))}" alt="" loading="lazy">
 const lostTo = m => m.loses.map(([id, n]) => modOf(id).name + (n ? ` (${files(n)})` : ''));
 const lostWords = m => m.loses.length ? `<small class="warn" title="${esc(lostTo(m).join('\n'))}">Partly replaced by ${esc(few(lostTo(m)))}.</small>` : '';
 // Sounds have no pictures on GameBanana.
-const faceless = () => lib.mods.filter(m => m.from && !m.from.sound && !m.picture).length;
+const faceless = () => lib.mods.filter(m => m.from && !m.from.sound && !m.picture).length, nameless = () => lib.mods.some(m => m.from && !by(m));
 const keeper = m => !m.owner ? '' : /Aimlock|CompLock|Manager/.test(m.owner) ? `Looked after by ${m.owner}` : m.owner;
 const facts = m => [isOn(m) && m.parts.filter(isOn).map(p => `pak${pad(p.slot)}`).slice(0, 2).join(', ') + (m.parts.filter(isOn).length > 2 ? '…' : ''), m.heroes.length > 3 ? `${m.heroes.length} heroes` : m.heroes.map(heroName).join(', '), m.kinds.join(', '), size(m.size)];
 const small = l => `<small>${l.filter(Boolean).map(esc).join(' · ')}</small>`;
-const nameBox = m => m.owner || m.id === 'look' ? `<b title="${esc(m.name)}">${esc(m.name)}</b>` : `<input type="text" class="name" data-name="${esc(m.id)}" value="${esc(m.name)}" title="${esc(m.name)}" maxlength="120" spellcheck="false" aria-label="Name">`;
+const openName = m => `<button class="name" data-do="modopen" data-v="${esc(m.id)}" title="${esc(m.name)}">${esc(m.name)}</button>`;
 const onOff = m => toggle('', 'modon', isOn(m), `data-v="${esc(m.id)}" ${m.owner ? 'disabled' : ''} aria-label="${esc(m.name)}"`);
-const options = m => m.parts.length > 1 ? `<button class="btn options" data-do="options" data-v="${esc(m.id)}" aria-label="Options of ${esc(m.name)}">Options <small>${chosen(m).length} of ${m.parts.length}</small></button>` : '';
+const options = (m, words = 'Options ') => m.parts.length > 1 ? `<button class="btn options" data-do="options" data-v="${esc(m.id)}" aria-label="Options of ${esc(m.name)}, ${chosen(m).length} of ${m.parts.length} picked" title="Options">${icon('Settings')}${words}<small>${chosen(m).length}${words ? ' of ' : '/'}${m.parts.length}</small></button>` : '';
 // Asking twice takes the room of the arrows.
 function modButtons(m) {
   const v = `data-v="${esc(m.id)}"`, sure = doomed === m.id, move = (act, by, i, way) => `<button class="btn sq" data-do="${act}" ${v} ${beside(m.id, by) ? '' : 'disabled'} aria-label="Move ${esc(m.name)} ${way}" title="Move ${way}">${icon(i)}</button>`;
@@ -101,17 +102,30 @@ function modButtons(m) {
 }
 function modCard(m) {
   const over = covers(m).map(x => x.name);
-  return `<div class="modcard ${isOn(m) ? '' : 'rest'}"><div class="top">${modPic(m)}${m.id in fresh ? `<button class="badge new" data-do="update" data-v="${esc(m.id)}">Update</button>` : ''}${m.loses.length ? `<span class="badge" title="${esc(lostTo(m).join('\n'))}">Partly replaced</span>` : ''}</div>
-<div class="words">${nameBox(m)}${small(facts(m))}${sift.tab === 'clash' ? lostWords(m) + (over.length ? `<small>Replaces part of ${esc(few(over))}.</small>` : '') : ''}${options(m)}</div>
-<div class="b">${m.owner ? `<small>${esc(keeper(m))}</small>` : modButtons(m)}<span class="sp"></span>${onOff(m)}</div></div>`;
+  return `<div class="modcard ${isOn(m) ? '' : 'rest'}"><div class="top"><button data-do="modopen" data-v="${esc(m.id)}" tabindex="-1" aria-hidden="true">${modPic(m)}</button>${m.id in fresh ? `<button class="badge new" data-do="update" data-v="${esc(m.id)}">${icon('Again')}Update</button>` : ''}${m.loses.length ? `<span class="badge" title="${esc(lostTo(m).join('\n'))}">${icon('Copies')}Partly replaced</span>` : ''}</div>
+<div class="words">${openName(m)}<small title="${esc(facts(m).filter(Boolean).join(' · '))}">${by(m) ? `By ${esc(by(m))}` : esc(facts(m).slice(1).filter(Boolean).join(' · '))}</small>${sift.tab === 'clash' ? lostWords(m) + (over.length ? `<small>Replaces part of ${esc(few(over))}.</small>` : '') : ''}</div>
+<div class="b">${m.owner ? `<small>${esc(keeper(m))}</small>` : (doomed === m.id ? '' : options(m, '')) + modButtons(m)}<span class="sp"></span>${onOff(m)}</div></div>`;
 }
-const modRow = m => `<div class="mod lib ${isOn(m) ? '' : 'rest'}">${onOff(m)}<div class="top">${modPic(m)}</div><div>${nameBox(m)}${small([...facts(m), keeper(m)])}${lostWords(m)}</div>
+// A mod as a picture with its name, for the Home page.
+const modTile = m => `<button class="tile ${isOn(m) ? '' : 'rest'}" data-do="modopen" data-v="${esc(m.id)}"><span class="top">${modPic(m)}</span><b title="${esc(m.name)}">${esc(m.name)}</b><small>${isOn(m) ? '<i></i>On' : 'Off'}${by(m) ? ` · By ${esc(by(m))}` : ''}</small></button>`;
+const modRow = m => `<div class="mod lib ${isOn(m) ? '' : 'rest'}">${onOff(m)}<div class="top">${modPic(m)}</div><div>${openName(m)}${small([by(m) && `By ${by(m)}`, ...facts(m), keeper(m)])}${lostWords(m)}</div>
 ${m.owner ? '' : `<div class="b">${m.id in fresh ? `<button class="btn main" data-do="update" data-v="${esc(m.id)}">Update</button>` : ''}${options(m)}${modButtons(m)}</div>`}</div>`;
 // ---- Options ----
 function pickOptions(m) { opts = { set: m.id, on: new Set(chosen(m).map(p => p.id)) }; }
-// The options menu, drawn over whichever page is open.
+function profileSheet() {
+  const now = JSON.stringify(lib.list.filter(m => isOn(m) && !m.owner).map(m => m.id)), busy = st.busy ? 'disabled' : '';
+  return `<h3 id="optname">${icon('People')}Manage profiles</h3><p>A profile remembers which mods are on and their order.</p>
+<div class="list">${lib.profiles.map((p, i) => {
+    const on = JSON.stringify(p.on) === now, n = new Set(p.on.filter(x => x !== 'look').map(x => lib.list.find(m => m.id === x)?.set).filter(Boolean)).size;
+    return `<div class="prof"><span><b>${esc(p.name)}</b>${on ? '<em>In use</em>' : ''}<small>${n === 1 ? '1 mod' : `${n} mods`}</small></span>${on ? '' : `<button class="btn" data-do="profile" data-v="${i}" ${busy}>Switch to it</button>`}<button class="btn sq" data-do="unprofile" data-v="${i}" aria-label="Delete ${esc(p.name)}" title="Delete" ${busy}>${icon('bin')}</button></div>`;
+  }).join('') || '<p>None yet. Name the mods you have on now to keep them as a profile.</p>'}</div>
+<div class="row"><input type="text" id="profile" data-in="profile" value="${esc(called)}" placeholder="Name for the mods that are on now" aria-label="Profile name" maxlength="40"><button class="btn main" data-do="keep" ${called.trim() && !st.busy ? '' : 'disabled'}>${icon('Plus')}Save profile</button></div>
+<div class="btns"><span class="sp"></span><button class="btn" data-do="optclose">Close</button></div>`;
+}
+// The options menu or the profiles, drawn over whichever page is open.
 function sheet() {
   const d = $('#options'), m = opts && lib?.mods.find(m => m.id === opts.set);
+  if (opts?.profiles && lib) { put(d, profileSheet()); if (!d.open) d.showModal(); return; }
   if (!m) { opts = null; if (d.open) d.close(); return; }
   const { on } = opts, base = p => m.parts.some(x => x.over.includes(p.id)), name = p => p.part || p.name;
   const list = [...m.parts].sort((a, b) => base(b) - base(a) || name(a).localeCompare(name(b), 'en', { numeric: true }));
@@ -128,21 +142,19 @@ ${opts.said ? `<p class="warn">${esc(opts.said)}</p>` : ''}
 }
 const modPages = {
   'Mods library'() {
-    const top = `<div class="row"><h1>Mods library</h1>${lib ? `<span class="count">${lib.mods.filter(isOn).length} on</span>` : ''}<span class="sp"></span><button class="btn" data-do="plain" ${st.game && !st.busy ? '' : 'disabled'}>Start without mods</button><button class="btn main" data-do="modadd" ${st.game && !st.busy ? '' : 'disabled'}>Add mods…</button></div>`;
+    const free = st.game && !st.busy ? '' : 'disabled';
+    const top = head('Mods library', 'Mods you have downloaded or added. When two change the same thing, the first one wins.', `<button class="btn sq" data-do="modlook" aria-label="Look again" title="Look for changes in the folder" ${free}>${icon('Again')}</button><button class="btn" data-do="modadd" title="Or drop .vpk, .zip, .7z or .rar files anywhere in this window" ${free}>${icon('Plus')}Add mods…</button>`,
+      `<button class="bare" data-do="addons" aria-label="Open the addons folder" title="Open the addons folder" ${st.game ? '' : 'disabled'}>${icon('Folder')}</button>${lib ? `<span class="count"><b>${lib.mods.filter(isOn).length}</b> on</span>` : ''}`);
     if (!st.game) return `${top}<p class="sub">Your mods appear here once Deadlock is found.</p>`;
     if (!lib) return `${top}<p class="sub">Looking at your mods…</p>`;
-    const theirs = lib.list.filter(m => m.owner === 'Deadlock Mod Manager').length, now = JSON.stringify(lib.list.filter(m => isOn(m) && !m.owner).map(m => m.id));
+    const theirs = lib.list.filter(m => m.owner === 'Deadlock Mod Manager').length, n = faceless();
     const heroes = st.heroes.filter(([h]) => h === sift.hero || lib.list.some(m => m.heroes.includes(h))), kinds = ['Skins', 'Sounds', 'HUD', 'Map', 'Other'].filter(k => k === sift.kind || lib.list.some(m => kindsOf(m).includes(k)));
-    const seen = lib.mods.filter(fits), view = (v, n) => `<button data-do="modview" data-v="${v}" aria-pressed="${sift.list === !!v}" aria-label="${n}" title="${n}">${icon(n)}</button>`;
-    return `${top}<p class="sub">Drop .vpk, .zip, .7z or .rar files anywhere in this window to add them. When two mods change the same thing, the one that comes first wins. Close Deadlock before you change anything.</p>
-${st.hidden ? '<div class="box"><p class="warn">Deadlock was last started without mods. “Start Deadlock” turns them all on again.</p></div>' : ''}
-${theirs ? `<div class="box strip"><div><b>Bring over your mods</b><p>Deadlock Mod Manager looks after ${theirs === 1 ? '1 pack here. Bring it over to turn it' : `${theirs} packs here. Bring them over to turn them`} on and off in Aimlock. Its own files stay where they are, and the pictures come from GameBanana.</p></div><button class="btn main" data-do="modbring" ${st.busy ? 'disabled' : ''}>${theirs === 1 ? 'Bring it over' : 'Bring them over'}</button></div>` : ''}
-<div class="row"><input type="text" id="modq" data-in="modq" value="${esc(sift.q)}" placeholder="Search your mods" aria-label="Search your mods" maxlength="60" spellcheck="false">${choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero)}${choice('modkind', 'Kind', [['', 'All kinds'], ...kinds.map(k => [k, k])], sift.kind)}${faceless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>Get ${faceless() === 1 ? '1 missing picture' : `${faceless()} missing pictures`}</button>` : ''}</div>
-<div class="row"><div class="seg" role="group" aria-label="Which mods">${TABS.map(([t, n]) => { const c = lib.mods.filter(m => inTab(m, t)).length; return `<button data-do="modtab" data-v="${t}" aria-pressed="${sift.tab === t}">${t === 'clash' && c ? icon('warn') : ''}${n} <small>${c}</small></button>`; }).join('')}</div><span class="sp"></span>${lib.list.some(m => m.from) ? `<button class="btn" data-do="updates" title="Also gets the pictures that are missing" ${st.busy ? 'disabled' : ''}>Check for updates</button>` : ''}<div class="seg" role="group" aria-label="View">${view('', 'Cards')}${view('1', 'List')}</div></div>
-<div class="${st.busy ? 'off' : ''}" ${st.busy ? 'inert' : ''}>${!seen.length ? `<div class="box"><p>${lib.list.length ? 'No mods here. Try another tab, or clear the search.' : 'You have no mods yet. Add one, or look in the Store.'}</p></div>` : sift.list ? `<div class="box rows">${seen.map(modRow).join('')}</div>` : `<div class="library">${seen.map(modCard).join('')}</div>`}
-<div class="box"><h3>Profiles</h3><p>A profile remembers which mods are on and their order. Click one to switch to it.</p>
-<div class="saved">${lib.profiles.map((p, i) => `<span><button data-do="profile" data-v="${i}" aria-pressed="${JSON.stringify(p.on) === now}">${esc(p.name)}</button><button data-do="unprofile" data-v="${i}" aria-label="Delete ${esc(p.name)}" title="Delete">${icon('shut')}</button></span>`).join('')}</div>
-<div class="row"><input type="text" id="profile" data-in="profile" value="${esc(called)}" placeholder="Profile name" aria-label="Profile name" maxlength="40"><button class="btn" data-do="keep" ${called.trim() ? '' : 'disabled'}>Save profile</button></div></div></div>`;
+    const list = lib.mods.filter(fits), view = (v, n) => `<button data-do="modview" data-v="${v}" aria-pressed="${sift.list === !!v}" aria-label="${n}" title="${n}">${icon(n)}</button>`;
+    return `${top}<div class="row tools">${searchBox('modq', sift.q, 'Search mods or authors')}${withIcon('Person', choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero))}${withIcon('Tag', choice('modkind', 'Category', [['', 'All categories'], ...kinds.map(k => [k, k])], sift.kind))}${n || nameless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>${icon('Get')}Get ${n === 1 ? '1 missing picture' : n ? `${n} missing pictures` : 'missing authors'}</button>` : ''}</div>
+<div class="row tools">${segs('modtab', TABS.map(([t, n, i]) => [t, n, i, lib.mods.filter(m => inTab(m, t)).length]), sift.tab, 'Which mods')}<span class="sp"></span><div class="seg" role="group" aria-label="View">${view('', 'Cards')}${view('1', 'List')}</div></div>
+${st.hidden ? `<div class="box strip"><span class="warn">${icon('warn')}</span><div><b>Deadlock was last started without mods</b><p>“Start Deadlock” turns them all on again.</p></div></div>` : ''}
+${theirs ? `<div class="box strip"><span class="warn">${icon('warn')}</span><div><b>Bring over your mods</b><p>Deadlock Mod Manager looks after ${theirs === 1 ? '1 pack here. Bring it over to turn it' : `${theirs} packs here. Bring them over to turn them`} on and off in Aimlock. Its own files stay where they are, and the pictures come from GameBanana.</p></div><button class="btn main" data-do="modbring" ${st.busy ? 'disabled' : ''}>${theirs === 1 ? 'Bring it over' : 'Bring them over'}</button></div>` : ''}
+<div class="${st.busy ? 'off' : ''}" ${st.busy ? 'inert' : ''}>${!list.length ? `<div class="box"><p>${lib.list.length ? 'No mods here. Try another tab, or clear the search.' : 'You have no mods yet. Add one, or look in the Store.'}</p></div>` : sift.list ? `<div class="box rows">${list.map(modRow).join('')}</div>` : `<div class="library">${list.map(modCard).join('')}</div>`}</div>`;
   },
 };
 const enter = { 'Mods library': () => mods() };
@@ -155,15 +167,20 @@ async function shift(id, by) {
   $('#main').scrollTop += top() - y || 0;
 }
 // What to do with text typed or picked in the mods pages, by the box's `data-in`.
-const typed = { profile: v => { called = v; render(); }, modq: v => { sift.q = v; render(); }, modhero: v => { sift.hero = v; render(); }, modkind: v => { sift.kind = v; render(); } };
+const typed = {
+  setup: v => { if (v === 'all') { opts = { profiles: true }; render(); } else if (v) { note = null; mods({ Arrange: lib.profiles[v].on }); } },
+  profile: v => { called = v; render(); }, modq: v => { sift.q = v; render(); }, modhero: v => { sift.hero = v; render(); }, modkind: v => { sift.kind = v; render(); },
+};
 const modActs = {
   plain: () => invoke('start_deadlock', { plain: true }),
+  profiles: () => { opts = { profiles: true }; render(); }, modlook: () => mods(),
+  modopen: id => { if (id === 'look') return go('Home'); const { from: f } = modOf(id); return open(f?.id || 0, !!f?.sound, id); },
   modadd: () => mods({ Add: [] }), modbring: () => mods({ BringOver: bare }),
   modpics: async () => {
     note = null;
     await mods({ Pictures: bare });
     const n = faceless();
-    if (!note) say(!n ? 'Your mods have their pictures now.' : `${n === 1 ? '1 mod' : `${n} mods`} still without a picture. ${bare ? 'GameBanana may not have one, or you may be offline.' : 'Authors can mark pictures as sensitive. You can switch those on in Settings.'}`, n ? 'plain' : 'ok');
+    if (!note) say(!n ? 'Your mods have their pictures and authors now.' : `${n === 1 ? '1 mod' : `${n} mods`} still without a picture. ${bare ? 'GameBanana may not have one, or you may be offline.' : 'Authors can mark pictures as sensitive. You can switch those on in Settings.'}`, n ? 'plain' : 'ok');
   },
   modon: id => { const m = modOf(id); return mods({ Arrange: isOn(m) ? lib.list.filter(p => isOn(p) && p.set !== id).map(p => p.id) : [...onIds(), ...stack(chosen(m)).map(p => p.id)] }); },
   options: id => { pickOptions(modOf(id)); render(); }, optclose: () => { opts = null; render(); },
@@ -185,10 +202,18 @@ const modActs = {
   },
   modup: id => shift(id, -1), moddown: id => shift(id, 1),
   modtab: v => { sift.tab = v; render(); }, modview: v => { sift.list = !!v; localStorage.modlist = v ? '1' : '0'; render(); },
-  moddelete: id => { if (doomed === id) return mods({ Delete: modOf(id).parts.map(p => p.id) }); doomed = id; render(); },
-  profile: v => mods({ Arrange: lib.profiles[v].on }), unprofile: v => mods({ Profile: [lib.profiles[v].name, false] }),
+  moddelete: async id => {
+    if (doomed !== id) { doomed = id; return render(); }
+    await mods({ Delete: modOf(id).parts.map(p => p.id) });
+    // A mod that isn't on GameBanana has nothing left to show.
+    if (page === 'Mod' && !shop.mod.id && !lib.mods.some(m => m.id === id)) return modActs.shopback();
+  },
+  // The bar for messages is behind the menu, so it closes.
+  profile: v => { opts = null; note = null; render(); return mods({ Arrange: lib.profiles[v].on }); }, unprofile: v => mods({ Profile: [lib.profiles[v].name, false] }),
   keep: () => { const n = called.trim(); if (!n) return; $('#profile').value = called = ''; return mods({ Profile: [n, true] }); },
 };
 // Escape closes the menu by itself, so the picks have to go too, or the next redraw would open it again.
 document.addEventListener('cancel', e => { if (e.target.id === 'options') opts = null; }, true);
-document.addEventListener('change', e => { const id = e.target.dataset.name, n = e.target.value.trim(); if (id && n) mods({ Rename: [modOf(id).parts.map(p => p.id), n] }); else if (id) e.target.value = modOf(id).name; });
+document.addEventListener('change', e => { const id = e.target.dataset.name, n = e.target.value.trim(); if (id && n && n !== modOf(id).name) mods({ Rename: [modOf(id).parts.map(p => p.id), n] }); });
+// Done with the name: the box turns back into the title.
+document.addEventListener('focusout', e => { if (e.target.dataset?.name && shop.mod?.naming) { shop.mod.naming = false; setTimeout(render); } });

@@ -277,6 +277,15 @@ fn mods_turn_on_off_and_change_order() {
     assert!(!list().iter().any(|i| ids.contains(&i.id)), "the old packs are gone");
     assert_eq!(list().iter().filter(|i| i.from == from(2)).count(), 3);
     assert!(mods::scan(&d, &[]).unwrap().1.iter().find(|p| p.name == "Set").unwrap().on.iter().all(|i| fresh.contains(i)));
+    // Reinstalling puts a damaged file back where it is, and nothing moves.
+    let (order, torn) = (on(), mods::find(&d, &fresh[0]).unwrap());
+    let whole = std::fs::read(&torn).unwrap();
+    let mut bytes = whole.clone(); *bytes.last_mut().unwrap() ^= 255;
+    std::fs::write(&torn, &bytes).unwrap();
+    assert_eq!(mods::add(&d, &zip, "Set", from(2), Some(&fresh[0])).unwrap(), fresh);
+    assert!(std::fs::read(&torn).unwrap() == whole, "the file is as it came");
+    assert_eq!(on(), order);
+    assert!(list().iter().filter(|i| i.from == from(2)).all(|i| i.added > 0));
     // One picture serves every pack of a download, and goes with the last of them. Its name can't lead out of the folder.
     let shots = d.join("aimlock/pictures");
     std::fs::create_dir_all(&shots).unwrap();

@@ -164,7 +164,7 @@ ${slotted(boards[region], 'Getting the leaderboard…', l => l.length ? table(['
 };
 function details() {
   const m = game.row, s = games[game.id], [w] = result(m);
-  return `<div class="row"><button class="btn" data-do="stats-back">Back</button></div><h1>${w} as ${esc(heroIs(m.hero))}</h1><p class="sub">${esc(me.name || `Player ${me.id}`)} · ${when(m.at)} · ${clock(m.secs)}${m.mode ? ` · ${m.mode}` : ''}</p>${heroTrouble()}
+  return `<div class="row"><button class="btn" data-do="stats-back">${icon('Back')}Back</button></div><h1>${w} as ${esc(heroIs(m.hero))}</h1><p class="sub">${esc(me.name || `Player ${me.id}`)} · ${when(m.at)} · ${clock(m.secs)}${m.mode ? ` · ${m.mode}` : ''}</p>${heroTrouble()}
 ${slotted(s, 'Opening the match…', g => {
     // Someone who left the site's records has no number in the match, but their team and hero still give them away to themselves.
     const self = g.players.find(p => p.id === me.id) || g.players.find(p => !p.id && p.team === m.team && p.hero === m.hero), some = k => g.players.some(p => p[k] != null);
@@ -187,8 +187,7 @@ const waits = () => slotsOf().some(s => s && !s.data && !s.error);
 modPages.Stats = () => {
   if (game) return details();
   const ask = asksWho();
-  return `<div class="row"><h1>Stats</h1><span class="sp"></span>${ask ? '' : `<button class="btn" data-do="stats-refresh" ${waits() ? 'disabled' : ''}>Refresh</button>`}</div><p class="sub">Matches, heroes and rankings, from ${SITE}.</p>
-<div class="chips tight tabs" role="group" aria-label="Statistics">${TABS.map(([t]) => `<button class="chip" data-do="stats-tab" data-v="${t}" aria-pressed="${t === tab}">${t}</button>`).join('')}</div>
+  return `${head('Stats', `Matches, heroes and rankings, from ${SITE}`, ask ? '' : `<button class="btn" data-do="stats-refresh" ${waits() ? 'disabled' : ''}>${icon('Again')}Refresh</button>`)}${segs('stats-tab', TABS.map(([t]) => [t, t]), tab, 'Statistics')}
 ${ask ? chooser() : `${MINE.includes(tab) ? strip() : ''}${tab === 'Squad' ? '' : heroTrouble()}${tabs[tab]()}`}`;
 };
 enter.Stats = clicked => { if (clicked) { game = null; retry(); } else render(); };
