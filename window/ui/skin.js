@@ -110,7 +110,7 @@ modPages['Skin editor'] = () => {
   const top = head('Skin editor', 'Make your own version of a hero’s look and save it as a new mod. Only you see it.');
   if (!st.heroes.length) return `${top}<p class="sub">Heroes appear here once Deadlock is found.</p>`;
   const name = heroName(skin.hero), p = skin.parts, from = [['', 'The game’s own look'], ...bases(skin.hero).map(m => [m.id, m.name])];
-  const start = `<div class="box from"><label><span>Hero</span>${choice('skinhero', 'Hero', st.heroes, skin.hero)}</label><label><span>Start from</span>${choice('skinfrom', 'Start from', from, skin.from)}</label>
+  const start = `<div class="box from"><label><span>Hero</span>${heroPick('skinhero', st.heroes, skin.hero)}</label><label><span>Start from</span>${choice('skinfrom', 'Start from', from, skin.from)}</label>
 ${leaving ? `<div class="ask"><p class="warn">You haven’t saved your changes to ${esc(name)}. Switching drops them.</p><div class="b"><button class="btn bad" data-do="skinleave">Drop changes</button><button class="btn" data-do="skinstay">Keep editing</button></div></div>` : ''}</div>`;
   if (skin.error) return top + start + failedBox(skin.error, 'skinagain');
   if (!p) return `${top}${start}<p class="sub">Reading ${esc(name)}’s files…</p>`;

@@ -351,6 +351,21 @@ main > .seg { margin-bottom: 14px; }
 .row > input[type=text] { flex: 1; }
 select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; height: 32px; padding: 0 8px; max-width: 190px; }
 select:hover { background: var(--raise); }
+/* The menus with the heroes' faces. Only this kind of menu can hold pictures. */
+.pick > .face { position: absolute; left: 7px; top: calc(50% - 11px); width: 22px; height: 22px; border-radius: 5px; pointer-events: none; }
+.facemenu .face { width: 26px; height: 26px; border-radius: 6px; }
+.facemenu span.face { display: grid; place-items: center; }
+.facemenu span.face svg.i { position: static; width: 15px; height: 15px; color: var(--muted); }
+@supports (appearance: base-select) {
+  select.facemenu, .facemenu::picker(select) { appearance: base-select; }
+  .facemenu { width: 190px; align-items: center; }
+  .facemenu::picker-icon { display: none; }
+  .facemenu::picker(select) { max-height: min(440px, 70vh); min-width: anchor-size(width); margin: 4px 0; padding: 4px; scrollbar-color: var(--line) transparent; scrollbar-width: thin; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 10px 28px #0007; }
+  .facemenu option { gap: 10px; min-height: 34px; padding: 3px 8px; border-radius: 6px; }
+  .facemenu option::checkmark { display: none; }
+  .facemenu option:hover, .facemenu option:focus-visible { background: var(--raise); outline: 0; }
+  .facemenu option:checked { color: var(--ink); background: var(--lav); }
+}
 .cards.shop { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .shop .pic { height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 .pic.none { display: grid; place-items: center; color: var(--muted); font-size: 13px; }

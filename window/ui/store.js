@@ -156,7 +156,7 @@ const bareName = s => s.toLowerCase().replace(/^the /, '').replace(/[^a-z]/g, ''
 const tagOf = id => tags?.find(t => bareName(t[1]) === bareName(heroName(id)))?.[0];
 // A pack that touches many heroes is an overhaul, and CompLock's are performance tweaks. Neither is a skin.
 const skins = h => (lib?.list || []).filter(m => m.id !== 'look' && m.owner !== 'CompLock' && m.kinds.includes('Skins') && m.heroes.length < 4 && m.heroes.includes(h));
-// The heroes' portraits by hero, from deadlock-api.com: null until asked, {} while waiting or if it failed. They're only decoration, so a failure leaves the names alone.
+// The heroes' portraits by hero and by name, from deadlock-api.com: null until asked, {} while waiting or if it failed. They're only decoration, so a failure leaves the names alone.
 let portraits = null;
 async function getPortraits() {
   if (portraits) return;
@@ -164,10 +164,11 @@ async function getPortraits() {
   try {
     const r = await fetch('https://api.deadlock-api.com/v1/assets/heroes?only_active=true', { signal: AbortSignal.timeout(30000) });
     if (!r.ok) throw r.status;
-    portraits = Object.fromEntries((await r.json()).map(h => [h.class_name, h.images?.icon_image_small_webp]));
+    portraits = Object.fromEntries((await r.json()).flatMap(h => [h.class_name, bareName(h.name)].map(k => [k, h.images?.icon_image_small_webp])));
   } catch { portraits = null; }
-  if (page === 'Hero skins' || page === 'Home') render();
+  render();
 }
+const faceOf = name => portraits?.[bareName(name)];
 // Skins cover the player's own colours on purpose, so that needs no warning.
 const wear = (heroes, picks) => { seen = true; return mods({ Arrange: dress(heroes, picks) }); };
 // A mod's packs that belong to a hero's skin. Its sounds and shared files may not name any hero.
@@ -247,6 +248,8 @@ function banner(sketch) {
 }
 const failedBox = (e, act) => `<div class="box"><p class="warn">${esc(e)}</p><div class="btns"><button class="btn" data-do="${act}">Try again</button></div></div>`;
 const choice = (id, name, list, v) => `<select data-in="${id}" aria-label="${name}">${list.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+// The same with the heroes' faces, and in front of it the hero picked. WebView2 from before menus could hold pictures shows only the names in the list.
+const heroPick = (id, list, v) => { const f = v && faceOf(list.find(h => h[0] === v)?.[1] || ''); return `<span class="pick">${f ? `<img class="face" src="${esc(f)}" alt="">` : icon('Person')}<select class="facemenu" data-in="${id}" aria-label="Hero">${list.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${!portraits ? '' : faceOf(n) ? `<img class="face" src="${esc(faceOf(n))}" alt="" loading="lazy">` : `<span class="face">${icon('Person')}</span>`}${esc(n)}</option>`).join('')}</select></span>`; };
 // Descriptions are someone else's HTML. Only their words are used.
 const wordsOf = html => new DOMParser().parseFromString(html.replace(/<li[^>]*>/gi, '$&• ').replace(/<br[^>]*>|<\/(p|div|li|h\d)>/gi, '$&\n'), 'text/html').body.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 const num = n => (n || 0).toLocaleString('en-GB');
@@ -321,7 +324,7 @@ Object.assign(modPages, {
     const { sound, list } = shop, n = [shop.not && !sound && (shop.hero || shop.cat), shop.nsfw, shop.fresh].filter(Boolean).length;
     const side = (v, n, i, on) => `<button data-do="aisle" data-v="${v}" aria-pressed="${on}">${icon(i)}${n}</button>`;
     return `<div class="head lined"><div><h1>Store</h1><p class="sub">Mods made by the community, from GameBanana</p></div><div class="aisles" role="group" aria-label="What to look for">${side('', 'Mods', 'Mods library', !sound)}${side('sound', 'Sounds', 'Sounds', sound)}</div></div>
-<div class="row tools">${filters()}${searchBox('search', shop.q, sound ? 'Search sounds' : 'Search mods')}${sound ? '' : withIcon('Person', choice('shophero', 'Hero', [['', 'All heroes'], ...(tags || [])], shop.hero)) + withIcon('Tag', choice('kind', 'Category', KINDS, shop.cat || (shop.hero && !shop.not ? SKINS : '')))}<button class="btn filter" popovertarget="filters">${icon('Filter')}Filters${n ? `<em>${n}</em>` : ''}</button><span class="sp"></span>${bareSwitch()}${withIcon('List', choice('sort', 'Order', narrow() ? SORTS.slice(1) : SORTS, sorting()))}</div>
+<div class="row tools">${filters()}${searchBox('search', shop.q, sound ? 'Search sounds' : 'Search mods')}${sound ? '' : heroPick('shophero', [['', 'All heroes'], ...(tags || [])], shop.hero) + withIcon('Tag', choice('kind', 'Category', KINDS, shop.cat || (shop.hero && !shop.not ? SKINS : '')))}<button class="btn filter" popovertarget="filters">${icon('Filter')}Filters${n ? `<em>${n}</em>` : ''}</button><span class="sp"></span>${bareSwitch()}${withIcon('List', choice('sort', 'Order', narrow() ? SORTS.slice(1) : SORTS, sorting()))}</div>
 ${list?.length ? goods(list) : ''}
 ${shop.error ? failedBox(shop.error, 'retry') : !list || !shop.done ? '<p class="sub">Asking GameBanana…</p>' : `<p class="sub">${list.length ? 'That’s everything.' : 'Nothing found. Try other words or fewer filters.'}</p>`}`;
   },
@@ -338,7 +341,7 @@ ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">As
 });
 Object.assign(enter, {
   Home: restock,
-  Store: () => { if (!lib) mods(); if (!shop.list) find(); else near(); loadTags().then(render, () => {}); },
+  Store: () => { getPortraits(); if (!lib) mods(); if (!shop.list) find(); else near(); loadTags().then(render, () => {}); },
   'Hero skins': clicked => { getPortraits(); wearer ||= slot || st.heroes[0]?.[0] || ''; mods(); if (wearer && (clicked ? !rack.list : !rack.list && !rack.error)) hang(); },
 });
 Object.assign(typed, {
