@@ -363,7 +363,7 @@ Object.assign(modActs, {
     return l.length === 1 ? install(+v, l[0]._idRow, !!d.sound) : open(+v, !!d.sound, '', 'Files');
   },
   naming: () => { shop.mod.naming = true; render(); $('#modname').select(); },
-  enlarge: v => { const z = $('#zoom'); z.innerHTML = `<button data-do="shrink" aria-label="Close picture"><img src="${esc(v)}" alt=""></button>`; z.showModal(); }, shrink: () => $('#zoom').close(),
+  enlarge: v => { const z = $('#zoom'); z.innerHTML = `<img src="${esc(v)}" alt=""><button aria-label="Close picture" title="Close">${icon('shut')}</button>`; z.showModal(); }, shrink: () => $('#zoom').close(),
   shopback: () => travel(past, ahead),
   get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => { shop.error = ''; render(); return find(!!shop.list); }, rehang: hang,
   bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
