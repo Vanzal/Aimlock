@@ -3,10 +3,14 @@
 const SKINS = '33295', OPENS = /\.(vpk|zip|7z|rar)$/i, AWAY = 'Couldn’t reach GameBanana. Check your internet connection and try again.';
 const KINDS = [['', 'All categories'], [SKINS, 'Skins'], ['33154', 'Model replacements'], ['31713', 'HUD'], ['47611', 'Animations'], ['37225', 'Maps'], ['46154', 'Quality of life'], ['33331', 'Gameplay'], ['31710', 'Other']];
 const SORTS = [['', 'Popular now'], ['Generic_MostLiked', 'Most liked'], ['Generic_MostDownloaded', 'Most downloaded'], ['Generic_Newest', 'Newest'], ['Generic_LatestUpdated', 'Recently updated']];
-// The Store's search and what it found. `mod` is the one whose page is open, and `from` and `y` are where Back leads.
+// Deadlock's update of 16 October 2026 moved every hero's camera, which broke the skins made before it.
+const BROKE = Date.UTC(2026, 9, 16) / 1000;
+// The Store's search and what it found. `not` hides what matches the picked hero and category instead of showing it, `nsfw` is 'hide' or 'only',
+// and `fresh` hides outdated mods. `page` is the next one to ask GameBanana for, and `done` means there are no more.
+// `mod` is the one whose page is open, and `from` and `y` are where Back leads.
 // An open mod has its `set` if it's in the library, GameBanana's numbers if it has any, and in `data` what GameBanana says about it.
 // `kept` is what was saved when it was downloaded. It shows until GameBanana answers, which makes the page `live`.
-const shop = { q: '', cat: '', sort: '', page: 1, n: 0, list: null, error: '', mod: null, from: 'Store', y: 0 };
+const shop = { q: '', hero: '', cat: '', sound: false, sort: '', not: false, nsfw: '', fresh: false, page: 1, list: null, done: false, busy: false, error: '', mod: null, from: 'Store', y: 0 };
 // The hero on the Hero skins page, that hero's skins in the Store, and GameBanana's number for each hero.
 let wearer = '', rack = { list: null, error: '' }, tags = null, asked = 0, typing = 0;
 // Whether pictures marked as sensitive show, here and in the library.
@@ -21,35 +25,55 @@ async function gb(path, raw) {
 }
 const model = sound => sound ? 'Sound' : 'Mod';
 const picture = (i, s) => i && `${i._sBaseUrl}/${i[s] || i._sFile}`;
-const brief = r => ({ id: r._idRow, sound: r._sModelName === 'Sound', name: r._sName, by: r._aSubmitter?._sName || '', kind: r._aRootCategory?._sName || '', likes: r._nLikeCount || 0, got: r._nDownloadCount, at: r._tsDateModified || r._tsDateAdded, hidden: r._sInitialVisibility !== 'show', pic: r._sImageUrl || picture(r._aPreviewMedia?._aImages?.[0], '_sFile530'), big: r._sImageUrl?.replace(/\/[\d-]+_([^/]*)$/, '/$1') || picture(r._aPreviewMedia?._aImages?.[0], '_sFile') });
-async function browse({ cat, q, sort, page }, per) {
+const catOf = c => c?._sProfileUrl?.split('/').pop();
+const brief = r => ({ id: r._idRow, sound: r._sModelName === 'Sound', root: catOf(r._aRootCategory), sub: catOf(r._aSubCategory), old: !!r._bIsObsolete, name: r._sName, by: r._aSubmitter?._sName || '', kind: r._aRootCategory?._sName || '', likes: r._nLikeCount || 0, got: r._nDownloadCount, at: r._tsDateModified || r._tsDateAdded, hidden: r._sInitialVisibility !== 'show', pic: r._sImageUrl || picture(r._aPreviewMedia?._aImages?.[0], '_sFile530'), big: r._sImageUrl?.replace(/\/[\d-]+_([^/]*)$/, '/$1') || picture(r._aPreviewMedia?._aImages?.[0], '_sFile') });
+async function browse({ sound, cat, q, sort, page }, per) {
+  // Without an order it's GameBanana's short list of what's popular now, and the most liked ones after that.
+  if (!sort && page === 1) return { list: (await gb('Game/20948/TopSubs')).map(brief), done: false };
   // A comma would split the search in two.
   q = q.replace(/,/g, ' ').trim();
-  if (!cat && !q && !sort) {
-    const seen = new Set(), list = (await gb('Game/20948/TopSubs')).filter(r => !seen.has(r._idRow) && seen.add(r._idRow)).map(brief);
-    return { list, n: list.length };
-  }
-  const where = cat && cat !== 'sound' ? `_aFilters[Generic_Category]=${cat}` : '_aFilters[Generic_Game]=20948';
-  const r = await gb(`${model(cat === 'sound')}/Index?_nPerpage=${per}&_nPage=${page}&${where}&_sSort=${sort || 'Generic_MostLiked'}${q ? `&_aFilters[Generic_Name]=contains,${encodeURIComponent(q)}` : ''}`);
-  return { list: r._aRecords.map(brief), n: r._aMetadata._nRecordCount };
+  const where = cat ? `_aFilters[Generic_Category]=${cat}` : '_aFilters[Generic_Game]=20948';
+  const r = await gb(`${model(sound)}/Index?_nPerpage=${per}&_nPage=${sort ? page : page - 1}&${where}&_sSort=${sort || 'Generic_MostLiked'}${q ? `&_aFilters[Generic_Name]=contains,${encodeURIComponent(q)}` : ''}`);
+  return { list: r._aRecords.map(brief), done: r._aMetadata._bIsComplete };
 }
-const PER = 24;
-async function find(page = 1) {
-  const me = ++asked;
+// "Popular now" only covers mods, and GameBanana can't narrow it down.
+const narrow = () => !!(shop.sound || shop.hero || shop.cat || shop.q.trim());
+const sorting = () => shop.sort || (narrow() ? 'Generic_MostLiked' : '');
+// GameBanana can't leave these out itself, so it's done here. `kin` is the picked hero's category and the ones inside it.
+let kin = [];
+const wanted = m => !(shop.nsfw && m.hidden !== (shop.nsfw === 'only')) && !(shop.fresh && (m.old || !m.sound && m.at < BROKE)) && !(shop.not && !shop.sound && (kin.includes(m.sub) || m.root === shop.cat));
+// Starts the Store's list again, or adds to it with `more`. Only about one mod in sixteen is sensitive, so looking for just those takes bigger steps.
+async function find(more) {
+  if (more && (!shop.list || shop.busy || shop.done || shop.error || typing)) return;
+  const me = ++asked, step = shop.nsfw === 'only' ? 4 : 1;
   typing = clearTimeout(typing);
-  Object.assign(shop, { page, list: null, error: '' });
-  render(); $('#main').scrollTop = 0;
-  let r;
-  try { r = await browse(shop, PER); } catch (e) { r = { error: e }; }
-  if (me !== asked) return;
-  Object.assign(shop, r); render();
-  if (shop.list) count(shop.list);
+  if (!more) Object.assign(shop, { page: 1, list: null, done: false });
+  Object.assign(shop, { busy: true, error: '' });
+  if (!more) { render(); $('#main').scrollTop = 0; }
+  const ask = { sound: shop.sound, cat: shop.not || shop.sound ? '' : shop.hero || shop.cat, q: shop.q, sort: sorting() };
+  try {
+    const inside = !shop.not || !shop.hero ? [] : kin[0] === shop.hero ? kin : [shop.hero, ...(await gb(`Mod/Categories?_idCategoryRow=${shop.hero}&_sSort=a_to_z&_bShowEmpty=true`)).map(c => String(c._idRow))];
+    const got = await Promise.all(Array.from({ length: step }, (_, i) => browse({ ...ask, page: shop.page + i }, 50)));
+    if (me !== asked) return;
+    kin = inside;
+    // GameBanana repeats mods from one page to the next.
+    const key = m => `${m.sound} ${m.id}`, seen = new Set(shop.list?.map(key)), l = got.flatMap(r => r.list).filter(m => !seen.has(key(m)) && seen.add(key(m)));
+    if (shop.fresh) { await count(l); if (me !== asked) return; }
+    const add = l.filter(wanted);
+    Object.assign(shop, { list: [...shop.list || [], ...add], page: shop.page + step, done: got.some(r => r.done) });
+    if (!shop.fresh) count(add);
+  } catch (e) { if (me !== asked) return; shop.error = e; }
+  shop.busy = false; render(); near();
 }
+// Gets more before the user reaches the end of the list.
+function near() { const m = $('#main'); if (page === 'Store' && m.scrollHeight - m.scrollTop < 3 * m.clientHeight) find(true); }
+document.addEventListener('scroll', near, true);
+addEventListener('resize', near);
 // Lists come without downloads and some dates, which take one more request. They're only extra, so a failure leaves them out.
 async function count(l) {
   for (const sound of [false, true]) {
     const ids = l.filter(m => m.sound === sound).map(m => m.id);
-    if (ids.length) try { for (const x of await gb(`${model(sound)}/Multi?_csvRowIds=${ids}&_csvProperties=_idRow,_nDownloadCount,_nLikeCount,_tsDateUpdated,_tsDateAdded`)) Object.assign(l.find(m => m.id === x._idRow && m.sound === sound) || {}, { got: x._nDownloadCount, likes: x._nLikeCount, at: x._tsDateUpdated || x._tsDateAdded }); } catch { /* The list stays as it is. */ }
+    if (ids.length) try { for (const x of await gb(`${model(sound)}/Multi?_csvRowIds=${ids}&_csvProperties=_idRow,_nDownloadCount,_nLikeCount,_tsDateUpdated,_tsDateAdded,_bIsObsolete`)) Object.assign(l.find(m => m.id === x._idRow && m.sound === sound) || {}, { got: x._nDownloadCount, likes: x._nLikeCount, at: x._tsDateUpdated || x._tsDateAdded, old: !!x._bIsObsolete }); } catch { /* The list stays as it is. */ }
   }
   render();
 }
@@ -199,7 +223,7 @@ async function restock() {
   } catch (e) { Object.assign(front, { rows: null, error: typeof e === 'string' ? e : AWAY }); render(); }
 }
 // The Store, looking for one thing.
-function shopFor(cat, sort = '', q = '') { Object.assign(shop, { cat, sort, q, list: null }); go('Store'); }
+function shopFor(cat, sort = '', q = '', hero = '') { Object.assign(shop, { cat, sort, q, hero, sound: false, not: false, list: null }); go('Store'); }
 
 // ---- Drawing ----
 const pic = (url, hidden, sound) => hidden && !bare ? '<span class="pic none">Sensitive picture</span>' : url ? `<img class="pic" src="${esc(url)}" alt="" loading="lazy">` : `<span class="pic none">${icon(sound ? 'Sounds' : 'Mods library')}</span>`;
@@ -289,15 +313,19 @@ ${mod?.loses.length ? `<p class="warn">Partly replaced by ${esc(few(lostTo(mod))
 ${!m.error ? '' : d ? `<p class="sub">${esc(m.error)} These details were saved on ${day(m.kept.at)}.</p>` : failedBox(m.error, 'again')}${leaves.length > 1 ? segs('leaf', leaves, tab, 'About this mod') : ''}
 ${m.error && !d ? '' : SHEETS[tab](m, mod)}`;
 }
+// The filter menu. It comes first in its row, so redrawing the row never replaces it while it's open.
+const filters = () => `<div id="filters" popover aria-label="Filters"><div class="row"><h3>Filters</h3><button class="link" data-do="unfilter" ${shop.not || shop.nsfw || shop.fresh || shop.sound ? '' : 'disabled'}>Reset</button></div>
+<div class="aimed" ${shop.sound ? 'inert' : ''}><div class="row"><span>Match</span>${segs('match', [['', 'Include'], ['not', 'Exclude']], shop.not ? 'not' : '', 'Match')}</div><p class="sub">${shop.sound ? 'Sounds aren’t sorted by hero, so this is only for mods.' : shop.not ? 'Hides the hero and category you picked.' : 'Shows only the hero or category you picked.'}</p></div>
+${toggle('Hide NSFW', 'nsfw', shop.nsfw === 'hide', 'data-v="hide"')}${toggle('NSFW only', 'nsfw', shop.nsfw === 'only', 'data-v="only"')}${toggle('Hide outdated', 'fresh', shop.fresh, 'title="Mods from before Deadlock’s update of 16 October 2026, and ones their author marked as outdated"')}${toggle('Audio mods only', 'aisle', shop.sound, `data-v="${shop.sound ? '' : 'sound'}"`)}</div>`;
 Object.assign(modPages, {
   Mod: () => modPage(shop.mod),
   Store() {
-    const sound = shop.cat === 'sound', hero = tags?.some(t => t[0] === shop.cat), narrow = shop.cat || shop.q.trim(), pages = Math.ceil(shop.n / PER), sorts = narrow ? SORTS.slice(1) : SORTS;
+    const { sound, list } = shop, n = [shop.not && !sound && (shop.hero || shop.cat), shop.nsfw, shop.fresh].filter(Boolean).length;
     const side = (v, n, i, on) => `<button data-do="aisle" data-v="${v}" aria-pressed="${on}">${icon(i)}${n}</button>`;
     return `<div class="head lined"><div><h1>Store</h1><p class="sub">Mods made by the community, from GameBanana</p></div><div class="aisles" role="group" aria-label="What to look for">${side('', 'Mods', 'Mods library', !sound)}${side('sound', 'Sounds', 'Sounds', sound)}</div></div>
-<div class="row tools">${searchBox('search', shop.q, sound ? 'Search sounds' : 'Search mods')}${sound ? '' : withIcon('Person', choice('shophero', 'Hero', [['', 'All heroes'], ...(tags || [])], hero ? shop.cat : '')) + withIcon('Tag', choice('kind', 'Category', KINDS, hero ? SKINS : shop.cat))}<span class="sp"></span>${bareSwitch()}${withIcon('List', choice('sort', 'Order', sorts, shop.sort || (narrow ? 'Generic_MostLiked' : '')))}</div>
-${shop.error ? failedBox(shop.error, 'retry') : !shop.list ? '<p class="sub">Asking GameBanana…</p>' : shop.list.length ? goods(shop.list) : '<p class="sub">Nothing found. Try fewer or other words.</p>'}
-${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><button class="btn" data-do="turn" data-v="-1" ${shop.page > 1 ? '' : 'disabled'}>Previous</button><span class="quiet">Page ${shop.page} of ${pages}</span><button class="btn" data-do="turn" data-v="1" ${shop.page < pages ? '' : 'disabled'}>Next</button></div>` : ''}`;
+<div class="row tools">${filters()}${searchBox('search', shop.q, sound ? 'Search sounds' : 'Search mods')}${sound ? '' : withIcon('Person', choice('shophero', 'Hero', [['', 'All heroes'], ...(tags || [])], shop.hero)) + withIcon('Tag', choice('kind', 'Category', KINDS, shop.cat || (shop.hero && !shop.not ? SKINS : '')))}<button class="btn filter" popovertarget="filters">${icon('Filter')}Filters${n ? `<em>${n}</em>` : ''}</button><span class="sp"></span>${bareSwitch()}${withIcon('List', choice('sort', 'Order', narrow() ? SORTS.slice(1) : SORTS, sorting()))}</div>
+${list?.length ? goods(list) : ''}
+${shop.error ? failedBox(shop.error, 'retry') : !list || !shop.done ? '<p class="sub">Asking GameBanana…</p>' : `<p class="sub">${list.length ? 'That’s everything.' : 'Nothing found. Try other words or fewer filters.'}</p>`}`;
   },
   'Hero skins'() {
     const own = skins(wearer), racks = (lib?.mods || []).filter(m => m.parts.some(p => own.includes(p))), worn = m => m.parts.some(p => own.includes(p) && isOn(p)), on = own.some(isOn), busy = st.busy ? 'disabled' : '', any = st.heroes.some(([h]) => skins(h).some(m => !m.owner));
@@ -312,16 +340,20 @@ ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">As
 });
 Object.assign(enter, {
   Home: restock,
-  Store: () => { if (!lib) mods(); if (!shop.list) find(); loadTags().then(render, () => {}); },
+  Store: () => { if (!lib) mods(); if (!shop.list) find(); else near(); loadTags().then(render, () => {}); },
   'Hero skins': clicked => { getPortraits(); wearer ||= slot || st.heroes[0]?.[0] || ''; mods(); if (wearer && (clicked ? !rack.list : !rack.list && !rack.error)) hang(); },
 });
 Object.assign(typed, {
   search: v => { shop.q = v; clearTimeout(typing); typing = setTimeout(find, 500); },
-  kind: v => { shop.cat = v; find(); }, shophero: v => { shop.cat = v; find(); }, sort: v => { shop.sort = v; find(); },
+  // Skins are the only category with heroes, so showing both at once works for no other.
+  kind: v => { shop.cat = v; if (!shop.not) shop.hero = ''; find(); }, shophero: v => { shop.hero = v; if (!shop.not) shop.cat = ''; find(); }, sort: v => { shop.sort = v; find(); },
 });
 Object.assign(modActs, {
   look: (v, d) => open(+v, !!d.sound), again: () => open(shop.mod.id, shop.mod.sound, shop.mod.set), page: (v, d) => invoke('open_page', { kind: d.kind, id: +v }),
-  leaf, leafagain: () => leaf(shop.mod.tab), aisle: v => { shop.cat = v; return find(); },
+  leaf, leafagain: () => leaf(shop.mod.tab), aisle: v => { shop.sound = !!v; return find(); },
+  match: v => { shop.not = !!v; if (!v && shop.hero) shop.cat = ''; return shop.hero || shop.cat ? find() : render(); },
+  nsfw: v => { shop.nsfw = shop.nsfw === v ? '' : v; return find(); }, fresh: () => { shop.fresh = !shop.fresh; return find(); },
+  unfilter: () => { Object.assign(shop, { not: false, nsfw: '', fresh: false, sound: false }); if (shop.hero) shop.cat = ''; return find(); },
   // One file can be installed right away. With several, the user picks on the mod's page.
   grab: async (v, d) => {
     say('Asking GameBanana…');
@@ -331,12 +363,12 @@ Object.assign(modActs, {
   },
   naming: () => { shop.mod.naming = true; render(); $('#modname').select(); },
   enlarge: v => { const z = $('#zoom'); z.innerHTML = `<button data-do="shrink" aria-label="Close picture"><img src="${esc(v)}" alt=""></button>`; z.showModal(); }, shrink: () => $('#zoom').close(),
-  shopback: () => { shop.mod = null; doomed = ''; page = shop.from; render(); $('#main').scrollTop = shop.y; if (page === 'Store' && !shop.list) return find(); },
-  get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => find(shop.page), turn: v => find(shop.page + +v), rehang: hang,
+  shopback: () => { shop.mod = null; doomed = ''; page = shop.from; render(); $('#main').scrollTop = shop.y; if (page === 'Store') return shop.list ? near() : find(); },
+  get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => { shop.error = ''; render(); return find(!!shop.list); }, rehang: hang,
   bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
   updates, update: id => { const { from: f, parts: [m] } = modOf(id); return fresh[id] ? install(f.id, fresh[id], f.sound, m.id) : open(f.id, f.sound, id, 'Files'); },
   wearer: v => { wearer = v; return hang(); }, more: () => modActs.herostore(wearer),
-  restock, seeall: v => shopFor(v, 'Generic_MostDownloaded'), herostore: async v => { await loadTags(); const cat = tagOf(v); shopFor(cat || SKINS, '', cat ? '' : heroName(v)); },
+  restock, seeall: v => shopFor(v, 'Generic_MostDownloaded'), herostore: async v => { await loadTags(); const hero = tagOf(v); shopFor(hero ? '' : SKINS, '', hero ? '' : heroName(v), hero); },
   anyhero: () => modActs.herostore(st.heroes[Math.floor(Math.random() * st.heroes.length)][0]),
   // Without this, the last mod's picture stays under the new name until the new one loads.
   star: v => { front.star = v; $('.star > img')?.remove(); render(); },

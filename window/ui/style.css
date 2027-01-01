@@ -370,6 +370,18 @@ select:hover { background: var(--raise); }
 .aisles button { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 2px; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .aisles button:hover { color: var(--text); }
 .aisles button[aria-pressed=true] { color: var(--text); border-color: var(--lav); }
+.filter { anchor-name: --filter; }
+.filter em { min-width: 18px; padding: 0 5px; border-radius: 5px; background: var(--ice); color: var(--ink); font: 600 12px/18px "Segoe UI", sans-serif; text-align: center; }
+#filters { position-anchor: --filter; position-area: bottom span-right; position-try-fallbacks: flip-inline; width: 312px; margin: 6px 0 0; padding: 12px 16px 8px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px #0008; }
+#filters .row { margin: 0; }
+#filters h3 { margin: 0; }
+#filters .link:disabled { color: var(--muted); }
+#filters .aimed { margin: 10px -16px 6px; padding: 12px 16px 2px; border: solid var(--line); border-width: 1px 0; }
+#filters .aimed[inert] .row { opacity: .5; }
+#filters .aimed .row { justify-content: space-between; }
+#filters .aimed .sub { margin: 8px 0 10px; font-size: 13px; }
+#filters .seg button { min-width: 88px; justify-content: center; }
+#filters .tog { display: flex; flex-direction: row-reverse; justify-content: space-between; width: 100%; min-height: 36px; }
 .goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 14px; margin-bottom: 20px; }
 .ware { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .ware:hover { border-color: var(--lav); }
