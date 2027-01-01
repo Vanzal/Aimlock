@@ -346,7 +346,7 @@ main > .seg { margin-bottom: 14px; }
 .mod.lib { grid-template-columns: 36px 72px minmax(0, 1fr) auto; }
 .mod.lib .top { height: 45px; border-radius: 6px; }
 .box.rows { padding: 4px 16px; }
-.rows > .mod.lib:first-child { margin: 0; border: 0; }
+.rows > .mod:first-child { margin: 0; border: 0; }
 .saved button[aria-pressed=true] { color: var(--ice); font-weight: 600; }
 .row > input[type=text] { flex: 1; }
 select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; height: 32px; padding: 0 8px; max-width: 190px; }
@@ -478,6 +478,17 @@ select:hover { background: var(--raise); }
 .row.path { margin: 8px 0 0; }
 .code { flex: 1; min-width: 0; padding: 6px 12px; font: 13px/1.5 Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; }
 audio { display: block; width: 100%; height: 40px; }
+/* Downloads */
+.mod.load { grid-template-columns: 84px minmax(0, 1fr) auto; }
+.load .pic { height: 56px; width: 84px; border-radius: 6px; object-fit: cover; background: var(--side); font-size: 11px; line-height: 1.3; text-align: center; }
+.load .pic.none svg.i { width: 26px; height: 26px; stroke-width: 1; }
+.load b, .load b + small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.load small { font-variant-numeric: tabular-nums; }
+.load.done small:last-child { color: var(--ok); }
+.load progress { appearance: none; display: block; width: 100%; height: 5px; margin: 6px 0 4px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+.load progress::-webkit-progress-bar { background: var(--line); }
+.load progress::-webkit-progress-value { background: var(--lav); transition: inline-size .2s ease-out; }
+.load.held progress::-webkit-progress-value, .load.wait progress::-webkit-progress-value { background: var(--muted); }
 .mod.file { grid-template-columns: minmax(0, 1fr) auto; }
 .mod.file b { overflow-wrap: anywhere; }
 .box p.long { color: var(--text); white-space: pre-line; overflow-wrap: anywhere; user-select: text; max-width: 75ch; }

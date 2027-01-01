@@ -1312,3 +1312,8 @@ fn skins_from_a_mod_leave_the_rest_alone() {
     assert!(s.show_png("card", &bad).unwrap_err().contains("bad.png isn't a PNG"));
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn versions_are_compared_as_numbers() {
+    for (a, b, later) in [("1.0.1", "1.0.0", true), ("1.10.0", "1.9.3", true), ("1.0.0", "1.0.0", false), ("0.9.9", "1.0.0", false), ("2.0", "1.9.9", true)] { assert_eq!(mods::newer(a, b), later, "{a} and {b}"); }
+}

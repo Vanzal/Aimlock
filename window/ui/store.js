@@ -104,21 +104,6 @@ function owned(m) {
   const l = (lib?.mods || []).filter(x => x.id === m.set || m.id && x.from?.id === m.id && x.from.sound === m.sound);
   return l.find(x => x.id === m.set) || l.find(isOn) || l[0];
 }
-async function install(id, file, sound, old) {
-  const was = old && lib?.list.find(m => m.id === old)?.set;
-  await mods({ Download: { id, file, sound, replace: old || null, bare } });
-  const got = lib?.list.filter(m => isOn(m) && m.from?.file === file && m.from.sound === sound) || [];
-  if (lib?.list.some(m => m.from?.file === file)) delete fresh[was];
-  // A new skin is put on, or the player's own colours would cover it. Other parts of the same mod stay on with it.
-  const heroes = st.heroes.map(h => h[0]).filter(h => skins(h).some(m => got.includes(m)));
-  if (!old && heroes.length) {
-    const done = note, parts = lib.list.filter(m => isOn(m) && m.from?.id === id && m.from.sound === sound);
-    await wear(heroes, [...new Set([...got, ...parts].map(m => m.id))]);
-    note ??= done;
-  }
-  else if (got.length) tell(lib.mods.filter(m => m.id === got[0].set));
-  render();
-}
 // Says so when something that was just turned on doesn't fully show.
 function tell(l) {
   const m = l.find(m => m.loses.length), n = m?.loses.length;
@@ -230,7 +215,7 @@ const had = m => lib?.list.some(x => x.from?.id === m.id && x.from.sound === m.s
 const ware = m => {
   const v = `data-v="${m.id}" data-sound="${m.sound ? 1 : ''}"`, mine = had(m);
   return `<div class="ware"><button class="open" data-do="look" ${v}>${pic(m.pic, m.hidden, m.sound)}<b title="${esc(m.name)}">${esc(m.name)}</b><small>By ${esc(m.by || 'unknown')}</small></button>${Date.now() / 1000 - m.at < 604800 ? `<span class="badge">${icon('Again')}Updated this week</span>` : ''}
-<div class="foot"><small>${m.got === undefined ? '' : `<span title="Downloads">${icon('Get')}${num(m.got)}</span>`}<span title="Likes">${icon('Heart')}${num(m.likes)}</span>${m.at ? `<span class="at" title="Last updated">${icon('Date')}${day(m.at)}</span>` : ''}</small>${mine ? `<span class="mine" title="In your library">${icon('ok')}</span>` : `<button class="btn sq" data-do="grab" ${v} aria-label="Install ${esc(m.name)}" title="Install" ${st.game && !st.busy ? '' : 'disabled'}>${icon('Get')}</button>`}</div></div>`;
+<div class="foot"><small>${m.got === undefined ? '' : `<span title="Downloads">${icon('Get')}${num(m.got)}</span>`}<span title="Likes">${icon('Heart')}${num(m.likes)}</span>${m.at ? `<span class="at" title="Last updated">${icon('Date')}${day(m.at)}</span>` : ''}</small>${mine ? `<span class="mine" title="In your library">${icon('ok')}</span>` : loadOf(m.id, m.sound) ? `<button class="btn sq" data-do="go" data-v="Downloads" aria-label="${esc(m.name)} is downloading" title="See Downloads">${icon('Clock')}</button>` : `<button class="btn sq" data-do="grab" ${v} aria-label="Install ${esc(m.name)}" title="Install" ${st.game ? '' : 'disabled'}>${icon('Get')}</button>`}</div></div>`;
 };
 const goods = l => `<div class="goods">${l.map(ware).join('')}</div>`;
 // A heading with arrows, over a row that scrolls sideways.
@@ -266,9 +251,9 @@ function filesTab(m, mod) {
   const all = (m.data._aFiles || []).filter(f => !f._bIsArchived), mine = (lib?.list || []).filter(x => !x.owner && x.from?.id === m.id && x.from.sound === m.sound), old = mod && !mod.owner ? mod.parts[0] : null;
   const row = f => {
     const no = !OPENS.test(f._sFile) ? 'Aimlock can’t open this kind of file' : f._sAvResult !== 'clean' ? 'Not cleared by GameBanana’s virus scan' : '';
-    const get = (words, cls, id) => `<button class="btn ${cls}" data-do="get" data-v="${f._idRow}" data-old="${esc(id)}" ${st.game && !st.busy ? '' : 'disabled'}>${words}</button>`;
+    const get = (words, cls, id) => `<button class="btn ${cls}" data-do="get" data-v="${f._idRow}" data-old="${esc(id)}" ${st.game ? '' : 'disabled'}>${words}</button>`;
     return `<div class="mod file"><div><b>${esc(f._sFile)}</b><small>${[f._sDescription && esc(f._sDescription), size(f._nFilesize), day(f._tsDateAdded), `${num(f._nDownloadCount)} downloads`].filter(Boolean).join(' · ')}</small>${no ? `<small class="warn">${no}.</small>` : ''}</div>
-<div class="b">${no ? '' : mine.some(x => x.from.file === f._idRow) ? '<span class="quiet">In your library</span>' : old ? get('Add as well', '', '') + get('Use instead', 'main', old.id) : get('Install', 'main', '')}</div></div>`;
+<div class="b">${no ? '' : loadOf(m.id, m.sound, f._idRow) ? '<button class="btn" data-do="go" data-v="Downloads">Downloading</button>' : mine.some(x => x.from.file === f._idRow) ? '<span class="quiet">In your library</span>' : old ? get('Add as well', '', '') + get('Use instead', 'main', old.id) : get('Install', 'main', '')}</div></div>`;
   };
   return `<div class="box"><h3>Files</h3>${old ? `<p>You have ${esc(old.title)}. “Use instead” swaps it for the file you pick.</p>` : all.length > 1 ? '<p>Often these are versions of the same mod, so read what each one is for.</p>' : ''}${all.map(row).join('') || '<p>There’s nothing to download.</p>'}${st.game ? '' : '<p class="warn">Deadlock has to be found before you can install mods.</p>'}</div>`;
 }
@@ -301,7 +286,7 @@ function modPage(m) {
     d && fact('Get', 'Downloads', num(d._nDownloadCount)), d && fact('Heart', 'Likes', num(d._nLikeCount))];
   const low = [d && when('Date', 'Published', d._tsDateAdded), d && when('Date', 'Last updated', d._tsDateUpdated || d._tsDateAdded), mod && when('Get', 'Installed', Math.max(...mod.parts.map(p => p.added))), mod && fact('Folder', 'Size', size(mod.size)), mod && fact('List', 'Load order', on ? `${list.indexOf(mod) + 1} of ${list.length}` : 'Off')];
   const can = usable(d), newer = mod?.from && can.filter(f => f._tsDateAdded > mod.from.date), again = mod?.from?.file && can.some(f => f._idRow === mod.from.file), id = mod && esc(mod.id);
-  const get = (f, i, words, cls = '') => `<button class="btn ${cls}" data-do="get" data-v="${f}" data-old="${mod ? esc(mod.parts[0].id) : ''}" ${busy}>${icon(i)}${words}</button>`, pick = (i, words, cls) => `<button class="btn ${cls}" data-do="leaf" data-v="Files">${icon(i)}${words}</button>`;
+  const get = (f, i, words, cls = '') => loadOf(m.id, m.sound, f) ? `<button class="btn" data-do="go" data-v="Downloads">${icon('Clock')}Downloading</button>` : `<button class="btn ${cls}" data-do="get" data-v="${f}" data-old="${mod ? esc(mod.parts[0].id) : ''}" ${st.game ? '' : 'disabled'}>${icon(i)}${words}</button>`, pick = (i, words, cls) => `<button class="btn ${cls}" data-do="leaf" data-v="Files">${icon(i)}${words}</button>`;
   const acts = !mod ? (can.length === 1 ? get(can[0]._idRow, 'Get', 'Install', 'main') : can.length ? pick('Get', 'Choose a file', 'main') : '')
     : mod.owner ? `<small>${esc(keeper(mod))}</small>`
     : (newer?.length === 1 ? get(newer[0]._idRow, 'Again', 'Update', 'main') : newer?.length ? pick('Again', 'Update', 'main') : '') + (again ? get(mod.from.file, 'Get', 'Reinstall') : '') + options(mod)
@@ -358,14 +343,14 @@ Object.assign(modActs, {
   // One file can be installed right away. With several, the user picks on the mod's page.
   grab: async (v, d) => {
     say('Asking GameBanana…');
-    const l = usable(await gb(`${model(d.sound)}/${v}/ProfilePage`));
+    const about = await gb(`${model(d.sound)}/${v}/ProfilePage`), l = usable(about);
     note = null;
-    return l.length === 1 ? install(+v, l[0]._idRow, !!d.sound) : open(+v, !!d.sound, '', 'Files');
+    return l.length === 1 ? install(+v, l[0]._idRow, !!d.sound, '', about) : open(+v, !!d.sound, '', 'Files');
   },
   naming: () => { shop.mod.naming = true; render(); $('#modname').select(); },
   enlarge: v => { const z = $('#zoom'); z.innerHTML = `<img src="${esc(v)}" alt=""><button aria-label="Close picture" title="Close">${icon('shut')}</button>`; z.showModal(); }, shrink: () => $('#zoom').close(),
   shopback: () => travel(past, ahead),
-  get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => { shop.error = ''; render(); return find(!!shop.list); }, rehang: hang,
+  get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old, shop.mod.data), retry: () => { shop.error = ''; render(); return find(!!shop.list); }, rehang: hang,
   bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
   updates, update: id => { const { from: f, parts: [m] } = modOf(id); return fresh[id] ? install(f.id, fresh[id], f.sound, m.id) : open(f.id, f.sound, id, 'Files'); },
   wearer: v => { wearer = v; return hang(); }, more: () => modActs.herostore(wearer),

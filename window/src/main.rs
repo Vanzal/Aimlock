@@ -28,6 +28,8 @@ struct State {
     skin: Option<(String, Option<String>, Arc<Skin>)>,
     /// The commands a copy of Deadlock knows. Reading them takes a moment, so they're kept.
     names: Option<(PathBuf, Arc<tune::Names>)>,
+    /// Whether a mod is downloading, whether it has to stop, and the ones that have arrived but aren't installed.
+    fetching: bool, halt: bool, arrived: Vec<mods::Fetched>,
 }
 /// What the page shows. Views can arrive out of order, so the page keeps the one with the highest `count`.
 #[derive(Clone, Serialize)]
@@ -213,6 +215,11 @@ fn open_addons(app: AppHandle) { let g = state(&app).game.clone(); if let Some(g
 /// Opens a mod's page in the browser. It takes a kind and a number only, so the page can't open anything else.
 #[tauri::command(async)]
 fn open_page(kind: String, id: u64) { if ["mods", "sounds", "members"].contains(&kind.as_str()) { steam::launch(&format!("https://gamebanana.com/{kind}/{id}")); } }
+/// The newest public Aimlock and whether it's newer than this one, or nothing while none is public. Only asked by its button.
+#[tauri::command(async)]
+fn newest() -> Res<Option<(String, bool)>> { Ok(mods::released()?.map(|v| { let new = mods::newer(&v, env!("CARGO_PKG_VERSION")); (v, new) })) }
+#[tauri::command(async)]
+fn open_release() { steam::launch("https://github.com/Vanzal/Aimlock/releases/latest"); }
 #[tauri::command(async)]
 fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
     let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
@@ -226,7 +233,7 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 
 /// Something to do to the mods. `Add` without files asks for some.
 #[derive(Deserialize)]
-enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(Vec<String>), Rename(Vec<String>, String), Profile(String, bool), BringOver(bool), Pictures(bool), Names(String) }
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Install { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(Vec<String>), Rename(Vec<String>, String), Profile(String, bool), BringOver(bool), Pictures(bool), Names(String) }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
 fn begin(app: &AppHandle, words: &str) -> Res<()> {
@@ -250,7 +257,7 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
         j => j,
     };
     if let Some(job) = job {
-        begin(&app, match &job { Job::Download { .. } => "Downloading", Job::Add(_) => "Adding mods", Job::Pictures(_) => "Getting pictures", Job::Names(_) => "Getting names", _ => "Updating your mods" })?;
+        begin(&app, match &job { Job::Install { .. } => "Installing", Job::Add(_) => "Adding mods", Job::Pictures(_) => "Getting pictures", Job::Names(_) => "Getting names", _ => "Updating your mods" })?;
         let r = change(&app, &g, job);
         end(&app);
         match r? { t if t.is_empty() => {} t => say(&app, t, "ok") }
@@ -274,7 +281,10 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
             }
             Ok(if files.len() == 1 { format!("Added {}.", file_name(&files[0])) } else { format!("Added {} mods.", files.len()) })
         }
-        Job::Download { id, file, sound, replace, bare } => mods::download(g, id, file, sound, replace.as_deref(), bare, &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
+        Job::Install { id, file, sound, replace, bare } => {
+            let got = { let mut s = state(app); let at = s.arrived.iter().position(|f| f.is((id, file, sound))); at.map(|i| s.arrived.remove(i)) };
+            mods::install(g, got.ok_or("That download isn't there any more. Try again.")?, replace.as_deref(), bare).map(|n| format!("{n} is installed."))
+        }
         Job::Delete(ids) => mods::delete(g, &ids).map(|_| "Mod deleted.".into()),
         Job::Rename(ids, name) => mods::rename(g, &ids, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
@@ -289,6 +299,35 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
     if moves { steam::ensure_gameinfo(g)?; }
     Ok(done)
 }
+
+// ---- Downloads ----
+/// Downloads a mod without holding up other jobs, and tells the page how far it is. `Install` adds it afterwards. The page keeps the queue and asks for one at a time. False means it was halted.
+#[tauri::command(async)]
+fn fetch(app: AppHandle, id: u64, file: u64, sound: bool) -> Res<bool> {
+    let g = {
+        let mut s = state(&app);
+        let g = s.game.clone().ok_or("Choose the Deadlock folder first.")?;
+        if s.fetching { return Err("Another mod is still downloading. Try again in a moment.".into()); }
+        (s.fetching, s.halt) = (true, false);
+        s.arrived.retain(|f| !f.is((id, file, sound)));
+        g
+    };
+    let r = mods::fetch(&g, id, file, sound, &|got, size| { let _ = app.emit("arrived", (got, size)); !state(&app).halt });
+    let mut s = state(&app);
+    s.fetching = false;
+    Ok(r?.map(|f| s.arrived.push(f)).is_some())
+}
+/// Stops the download that's running. What has arrived stays, so it can carry on later.
+#[tauri::command]
+fn halt(app: AppHandle) { state(&app).halt = true; }
+#[tauri::command(async)]
+fn discard(app: AppHandle, id: u64, file: u64, sound: bool) {
+    let g = { let mut s = state(&app); s.arrived.retain(|f| !f.is((id, file, sound))); s.game.clone() };
+    if let Some(g) = g { mods::discard(&g, Some((id, file, sound))); }
+}
+/// Downloads may run while Deadlock is open, but installing has to wait.
+#[tauri::command(async)]
+fn playing() -> bool { steam::running() }
 
 // ---- Performance ----
 fn game(app: &AppHandle) -> Res<PathBuf> { state(app).game.clone().ok_or_else(|| "Choose the Deadlock folder first.".into()) }
@@ -407,6 +446,13 @@ fn maximise(window: WebviewWindow) { let _ = if window.is_maximized().unwrap_or(
 #[tauri::command]
 fn close(window: WebviewWindow) { let _ = window.close(); }
 
+/// Without this, curl would go on downloading after Aimlock has closed.
+fn drop_downloads(app: &AppHandle) {
+    state(app).halt = true;
+    for _ in 0..20 { if !state(app).fetching { break; } std::thread::sleep(Duration::from_millis(50)); }
+    let g = state(app).game.clone();
+    if let Some(g) = g { mods::discard(&g, None); }
+}
 fn failed(why: String) -> ! {
     rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Aimlock couldn't start").set_description(why).show();
     std::process::exit(1)
@@ -420,7 +466,7 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, details, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, newest, open_release, start_deadlock, library, fetch, halt, discard, playing, details, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
         // The saved pictures of the user's mods, at http://picture.localhost/<name>.
         .register_uri_scheme_protocol("picture", |c, r| {
             let g = state(c.app_handle()).game.clone();
@@ -439,9 +485,10 @@ fn main() {
             if let Err(e) = w.build() { failed(e.to_string()); }
             let app = app.handle().clone();
             let saved = PathBuf::from(&state(&app).cfg.game);
-            match Some(saved).filter(|p| steam::is_game(p)).or_else(steam::detect) { Some(g) => open_game(&app, g), None => say(&app, "Deadlock wasn't found. Choose its folder to continue.", "warn") }
+            // The list of downloads goes when Aimlock closes, so after a crash nothing would ever clear these.
+            match Some(saved).filter(|p| steam::is_game(p)).or_else(steam::detect) { Some(g) => { mods::discard(&g, None); open_game(&app, g) } None => say(&app, "Deadlock wasn't found. Choose its folder to continue.", "warn") }
             Ok(())
         })
         .build(tauri::generate_context!());
-    match r { Ok(a) => a.run(|app, e| if let tauri::RunEvent::Exit = e { store(app); }), Err(e) => failed(e.to_string()) }
+    match r { Ok(a) => a.run(|app, e| if let tauri::RunEvent::Exit = e { store(app); drop_downloads(app); }), Err(e) => failed(e.to_string()) }
 }

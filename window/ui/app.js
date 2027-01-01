@@ -14,11 +14,11 @@ const PLAIN = [142, 112, 92];
 const SWATCHES = [[0, 255, 0], [255, 0, 0], [0, 140, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 128, 0], [255, 255, 255], [128, 255, 0], [255, 0, 110], [120, 60, 255], [0, 255, 150], [255, 200, 120], [160, 160, 170], [90, 20, 30], [15, 15, 18]];
 const SKIES = [['Game', 'Game default'], ['PitchBlack', 'Pitch black'], ['Custom', 'Custom']];
 const HITS = [['head', 'Headshot'], ['body', 'Body shot'], ['kill', 'Killing blow']];
-const PAGES = [['General', ['Home', 'Settings']], ['Mods', ['Mods library', 'Store']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail', 'Sounds']], ['Customisation', ['Crosshair', 'Hero skins', 'Skin editor', 'Performance', 'Stats']]];
+const PAGES = [['General', ['Home', 'Downloads', 'Settings']], ['Mods', ['Mods library', 'Store']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail', 'Sounds']], ['Customisation', ['Crosshair', 'Hero skins', 'Skin editor', 'Performance', 'Stats']]];
 // The parts of the Settings page, with their icons.
 const PANELS = [['Game', [['Deadlock folder', 'Folder'], ['Your pack', 'Mods library'], ['Other mods', 'Copies']]], ['Aimlock', [['Window colours', 'Palette'], ['Sensitive pictures', 'Eye'], ['About', 'plain']]]];
 const ICONS = {
-  Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
+  Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Downloads: 'M9 1.8a7.2 7.2 0 1 0 .01 0M9 5.3v6.5M6.2 9.1L9 11.9l2.8-2.8', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
   'Map and sky': 'M2 15V8l4-2v9M6 15V3l5 2v10M11 15V8l5 2v5zM1 15h16', 'Texture detail': 'M2 3h14v12H2zM2 7h14M2 11h14M7 3v4M11 7v4M6 11v4', Crosshair: 'M9 2v4M9 12v4M2 9h4M12 9h4M9 8.9v.2',
   Sounds: 'M3 7v4h3l4 3V4L6 7zM13 6.5a4 4 0 0 1 0 5M15 4.5a7 7 0 0 1 0 9', Folder: 'M2 15V4h5l2 2h7v9z', Settings: 'M2 5h7M13 5h3M11 3v4M2 13h3M9 13h7M7 11v4',
   'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5',
@@ -226,12 +226,15 @@ ${has ? `<div class="more">${pct('Volume', `volume-${k}`, h.volume, 200)}${slide
       'Other mods': () => box('Other mods', 'Whether another mod changes the same files as your look.', `${!st.installed ? '<p>Checked after you apply.</p>' : !st.clashes.length ? '<p>No other pack changes the same files.</p>' : st.clashes.map(c => `<p class="${c.wins ? 'warn' : ''}">${esc(packName(c.pack))} also changes ${files(c.files)}${c.heroes ? ` (${c.heroes} for heroes)` : ''}. ${c.wins ? 'It loads first, so its version shows.' : 'Aimlock loads first, so your look shows.'}</p>`).join('') + (st.clashes.some(c => c.wins) ? '<p>To see your look instead, move it above the other mod in Mods library, or turn that mod off.</p>' : '') + (st.clashes.some(c => c.wins && c.heroes) ? '<p>If heroes show the wrong colours, turn off hero skins and any option that removes cloth, like the one in CompLock.</p>' : '') + '<div class="btns"><button class="btn" data-do="go" data-v="Mods library">Open Mods library</button></div>'}`),
       'Window colours': () => box('Window colours', 'These only change Aimlock’s window, not Deadlock.', `<div class="chips below">${THEMES.map(t => `<button class="chip" data-do="theme" data-v="${t}" data-theme="${t}" aria-pressed="${document.documentElement.dataset.theme === t}"><i></i>${t}</button>`).join('')}</div>`),
       'Sensitive pictures': () => box('Sensitive pictures', 'Some authors mark their mod’s pictures as sensitive, often for nudity. Turning this on shows them in the Store, Hero skins and Mods library, and gets the missing ones from GameBanana.', bareSwitch()),
-      About: () => box(`Aimlock ${info.version}`, 'Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.', '<p>This window’s layout follows Deadlock Mod Manager. None of its code or artwork is used here.</p>')
-        + box('Going online', 'Home shows featured and popular mods from GameBanana. Apart from that, Aimlock only goes online when you ask it to.', `${toggle('Show popular mods on Home', 'popular', popular())}<p>The Store, Hero skins and a mod’s own page ask GameBanana. So do checking for updates, getting missing pictures or names, bringing mods over and switching on sensitive pictures. Stats and the hero portraits come from deadlock-api.com.</p>`),
+      About: () => box(`Aimlock ${info.version}`, 'Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.', '<p>This window’s layout follows Deadlock Mod Manager. None of its code or artwork is used here.</p>' + releaseBox())
+        + box('Going online', 'Home shows featured and popular mods from GameBanana. Apart from that, Aimlock only goes online when you ask it to.', `${toggle('Show popular mods on Home', 'popular', popular())}<p>The Store, Hero skins and a mod’s own page ask GameBanana. So do checking for updates, getting missing pictures or names, downloading mods, bringing them over and switching on sensitive pictures. Stats and the hero portraits come from deadlock-api.com. The button above asks GitHub.</p>`),
     };
     return `${head('Settings', '')}<div class="panels"><div class="subnav" role="group" aria-label="Settings">${PANELS.map(([h, l]) => `<h2>${h}</h2>${l.map(([n, i]) => `<button data-do="panel" data-v="${n}" aria-pressed="${n === panel}">${icon(i)}${n}</button>`).join('')}`).join('')}</div><div>${body[panel]()}</div></div>`;
   },
 };
+// What GitHub said about the newest Aimlock. Nobody asks until the user presses the button.
+let latest = null;
+const releaseBox = () => `<div class="btns"><button class="btn" data-do="newest" ${latest?.asking ? 'disabled' : ''}>${icon('Again')}Check for a new Aimlock</button>${latest?.out ? '<button class="btn main" data-do="release">Open the download page</button>' : ''}</div><p role="status" class="${latest?.tone || ''}">${esc(latest?.text || '')}</p>`;
 const pad = n => String(n).padStart(2, '0'), files = n => n === 1 ? '1 file' : `${n} files`;
 
 // ---- Drawing ----
@@ -291,10 +294,10 @@ function paint() {
 // Aimlock's own drawing for the side menu: a splash of paint with a sight on it.
 const ART = '<svg class="art" viewBox="0 0 200 128" aria-hidden="true"><path class="s" d="M94 12c20-7 27 15 42 13 18-3 26-20 41-6 14 14-10 27-5 41 5 15 24 18 17 32-8 14-29-1-40 9-10 9-6 24-26 23-16-1-13-20-27-27-14-6-32 13-44 1-11-13 12-22 11-37-2-16-27-23-17-37 11-13 25 6 38 2 7-3 4-12 10-14z"/><g class="s"><circle cx="30" cy="18" r="7"/><circle cx="14" cy="78" r="5"/><circle cx="188" cy="112" r="6"/><circle cx="60" cy="116" r="4"/><circle cx="192" cy="40" r="3.5"/></g><circle class="d" cx="104" cy="66" r="35"/><path class="c" d="M104 20v17M104 95v17M58 66h17M133 66h17"/><circle class="c" cx="104" cy="66" r="35"/><path class="p" d="M104 42c11 15 17 22 17 31a17 17 0 0 1-34 0c0-9 6-16 17-31z"/><path class="c" d="M95 74a9 9 0 0 0 9 9"/></svg>';
 function shell() {
-  const here = page === 'Mod' ? shop.from : page, on = lib?.mods.filter(isOn).length, idle = st.game && !st.busy, slim = localStorage.slim === '1';
+  const here = page === 'Mod' ? shop.from : page, due = loads.filter(pending).length, on = lib?.mods.filter(isOn).length, idle = st.game && !st.busy, slim = localStorage.slim === '1';
   document.body.classList.toggle('slim', slim);
   put($('#nav'), `<div class="brand"><img src="icon.png" alt=""><div><b>Aimlock</b><small>v${info.version} by Vanzal</small></div></div>
-<div class="pages">${PAGES.map(([h, l]) => `<h2>${h}</h2>${l.map(n => `<button data-do="go" data-v="${n}" title="${slim ? n : ''}" ${here === n ? 'aria-current="page"' : ''}>${icon(n)}<span>${n}</span>${n === 'Comp mode' && cfg.comp !== 'Off' ? `<em>${cfg.comp}</em>` : n === 'Mods library' && lib ? `<em title="Mods that are on">${on}</em>` : ''}</button>`).join('')}`).join('')}</div>${ART}
+<div class="pages">${PAGES.map(([h, l]) => `<h2>${h}</h2>${l.map(n => `<button data-do="go" data-v="${n}" title="${slim ? n : ''}" ${here === n ? 'aria-current="page"' : ''}>${icon(n)}<span>${n}</span>${n === 'Comp mode' && cfg.comp !== 'Off' ? `<em>${cfg.comp}</em>` : n === 'Downloads' && due ? `<em title="Downloads left">${due}</em>` : n === 'Mods library' && lib ? `<em title="Mods that are on">${on}</em>` : ''}</button>`).join('')}`).join('')}</div>${ART}
 <button class="fold" data-do="fold" title="${slim ? 'Widen menu' : ''}" aria-expanded="${!slim}">${icon('Fold')}<span>Collapse menu</span></button>`);
   const now = lib && JSON.stringify(lib.list.filter(m => isOn(m) && !m.owner).map(m => m.id)), at = lib ? lib.profiles.findIndex(p => JSON.stringify(p.on) === now) : -1;
   put($('#left'), withIcon('People', `<select data-in="setup" aria-label="Profile" title="Profile" ${lib && idle ? '' : 'disabled'}>${at < 0 ? `<option value="" selected>${lib?.profiles.length ? 'Unsaved setup' : 'No profile'}</option>` : ''}${(lib?.profiles || []).map((p, i) => `<option value="${i}" ${i === at ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="all">Manage profiles…</option></select>`)
@@ -359,6 +362,14 @@ const act = {
   choose: async v => { const p = await invoke('choose_sound'); if (p) { cfg[v].path = p; changed(); } }, listen: async v => { if (note) { note = null; shell(); } await invoke('play', { hit: cfg[v] }); },
   clear: v => { cfg[v].path = ''; changed(); }, trim: v => { cfg[v].trim = !cfg[v].trim; changed(); },
   saveas: async () => { await send(); await invoke('save_as'); }, remove: () => invoke('remove'), choosegame: () => invoke('choose_game'), findgame: () => invoke('find_game'), addons: () => invoke('open_addons'),
+  newest: async () => {
+    latest = { asking: true, text: 'Asking GitHub…' }; render();
+    try {
+      const r = await invoke('newest');
+      latest = !r ? { text: 'No version of Aimlock is public yet, so there’s nothing newer to get.' } : r[1] ? { out: true, text: `Aimlock ${r[0]} is out. Close this window before you run its setup. Your settings and mods stay.` } : { tone: 'ok', text: 'You have the newest Aimlock.' };
+    } catch (e) { latest = { tone: 'warn', text: String(e) }; }
+    render();
+  }, release: () => invoke('open_release'),
   theme: t => { dye(localStorage.theme = t); render(); }, panel: v => { panel = v; go('Settings'); },
   fold: () => { localStorage.slim = localStorage.slim === '1' ? '0' : '1'; shell(); paint(); },
 };
@@ -431,6 +442,7 @@ addEventListener('resize', () => { if (cfg) paint(); });
   });
   await listen('tauri://drag-drop', ({ payload }) => { if (!payload.paths.length) return; if (!st.game) return say('Choose the Deadlock folder first.', 'warn'); go('Mods library'); mods({ Add: payload.paths }); });
   await listen('note', ({ payload }) => { note = payload; if (cfg) shell(); });
+  await listen('arrived', arrived);
   info = await invoke('start');
   ({ cfg, note } = info);
   if (!st.game && note) page = 'Settings';

@@ -61,25 +61,26 @@ const listed = l => new Intl.ListFormat('en-GB').format(l);
 const few = l => listed(l.length > 3 ? [...l.slice(0, 2), `${l.length - 2} more mods`] : l);
 const button = (act, v) => $(`#main [data-do=${act}][data-v="${CSS.escape(v)}"]`);
 
+// Does a job, if there is one, and reads the mods again. Returns what went wrong, if anything.
 async function mods(job = null) {
   if (!st.game) return;
-  const { do: act, v } = document.activeElement?.dataset || {}, get = job?.Download, load = async job => { const l = await invoke('library', { job }); lib = { ...l, mods: grouped(l.list) }; };
-  let had = null;
+  const { do: act, v } = document.activeElement?.dataset || {}, load = async job => { const l = await invoke('library', { job }); lib = { ...l, mods: grouped(l.list) }; };
+  let had = null, no;
   try {
     if (job?.Add && !lib) await load(null);
     had = new Set(lib?.list.map(m => m.id));
     await load(job);
-    // Something new with options asks which ones to use. An update keeps the ones picked before.
-    const now = get ? p => !get.replace && p.from?.file === get.file && p.from.sound === get.sound : p => job?.Add && !had.has(p.id);
-    const m = lib.mods.find(m => m.parts.length > 1 && m.parts.some(now));
+    // Something added with options asks which ones to use. Downloads have a button for it, as they can land while the user is busy.
+    const m = lib.mods.find(m => m.parts.length > 1 && m.parts.some(p => job?.Add && !had.has(p.id)));
     if (m) pickOptions(m);
-  } catch (e) { warn(e); if (job) try { await load(null); } catch { /* The same message again. */ } }
+  } catch (e) { no = e; warn(e); if (job) try { await load(null); } catch { /* The same message again. */ } }
   doomed = '';
   render();
   // The list can't be used during a job, which drops the focus, and the mod may have moved since.
-  if (!job || !act || v === undefined || document.activeElement?.type === 'text') return;
+  if (!job || !act || v === undefined || document.activeElement?.type === 'text') return no;
   const b = button(act, v);
   (b?.disabled ? b.parentElement.querySelector('button:enabled') : b)?.focus({ preventScroll: true });
+  return no;
 }
 // ---- Drawing ----
 const face = m => m.picture && (bare || !m.picture.endsWith('-covered')) ? `http://picture.localhost/${m.picture}` : '';
@@ -102,14 +103,14 @@ function modButtons(m) {
 }
 function modCard(m) {
   const over = covers(m).map(x => x.name);
-  return `<div class="modcard ${isOn(m) ? '' : 'rest'}"><div class="top"><button data-do="modopen" data-v="${esc(m.id)}" tabindex="-1" aria-hidden="true">${modPic(m)}</button>${m.id in fresh ? `<button class="badge new" data-do="update" data-v="${esc(m.id)}">${icon('Again')}Update</button>` : ''}${m.loses.length ? `<span class="badge" title="${esc(lostTo(m).join('\n'))}">${icon('Copies')}Partly replaced</span>` : ''}</div>
+  return `<div class="modcard ${isOn(m) ? '' : 'rest'}"><div class="top"><button data-do="modopen" data-v="${esc(m.id)}" tabindex="-1" aria-hidden="true">${modPic(m)}</button>${updateButton(m, 'badge new', icon('Again'))}${m.loses.length ? `<span class="badge" title="${esc(lostTo(m).join('\n'))}">${icon('Copies')}Partly replaced</span>` : ''}</div>
 <div class="words">${openName(m)}<small title="${esc(facts(m).filter(Boolean).join(' · '))}">${by(m) ? `By ${esc(by(m))}` : esc(facts(m).slice(1).filter(Boolean).join(' · '))}</small>${sift.tab === 'clash' ? lostWords(m) + (over.length ? `<small>Replaces part of ${esc(few(over))}.</small>` : '') : ''}</div>
 <div class="b">${m.owner ? `<small>${esc(keeper(m))}</small>` : (doomed === m.id ? '' : options(m, '')) + modButtons(m)}<span class="sp"></span>${onOff(m)}</div></div>`;
 }
 // A mod as a picture with its name, for the Home page.
 const modTile = m => `<button class="tile ${isOn(m) ? '' : 'rest'}" data-do="modopen" data-v="${esc(m.id)}"><span class="top">${modPic(m)}</span><b title="${esc(m.name)}">${esc(m.name)}</b><small>${isOn(m) ? '<i></i>On' : 'Off'}${by(m) ? ` · By ${esc(by(m))}` : ''}</small></button>`;
 const modRow = m => `<div class="mod lib ${isOn(m) ? '' : 'rest'}">${onOff(m)}<div class="top">${modPic(m)}</div><div>${openName(m)}${small([by(m) && `By ${by(m)}`, ...facts(m), keeper(m)])}${lostWords(m)}</div>
-${m.owner ? '' : `<div class="b">${m.id in fresh ? `<button class="btn main" data-do="update" data-v="${esc(m.id)}">Update</button>` : ''}${options(m)}${modButtons(m)}</div>`}</div>`;
+${m.owner ? '' : `<div class="b">${updateButton(m, 'btn main')}${options(m)}${modButtons(m)}</div>`}</div>`;
 // ---- Options ----
 function pickOptions(m) { opts = { set: m.id, on: new Set(chosen(m).map(p => p.id)) }; }
 function profileSheet() {

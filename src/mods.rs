@@ -489,19 +489,78 @@ pub fn bring_over(citadel: &Path) -> Res<usize> {
     Ok(n)
 }
 
-/// Downloads one of a mod's files from GameBanana, checks it and adds it. `bare` saves its pictures even if they're sensitive ones, and `part` hears how much has arrived.
-pub fn download(citadel: &Path, id: u64, file: u64, sound: bool, replace: Option<&str>, bare: bool, part: &(dyn Fn(f32) + Sync)) -> Res<String> {
-    let dir = home(citadel).join("downloading");
-    let _ = fs::remove_dir_all(&dir);
+/// A file from GameBanana that has arrived and been checked, and what GameBanana says about its mod.
+pub struct Fetched { to: PathBuf, id: u64, file: u64, sound: bool, name: String, page: serde_json::Value }
+impl Fetched { pub fn is(&self, one: (u64, u64, bool)) -> bool { (self.id, self.file, self.sound) == one } }
+/// Every download has a folder of its own, so a paused one can carry on from what's already there.
+fn arriving(citadel: &Path, id: u64, file: u64, sound: bool) -> PathBuf { home(citadel).join("downloading").join(format!("{}-{id}-{file}", if sound { "sound" } else { "mod" })) }
+/// Throws away what has arrived of a download, or of all of them.
+pub fn discard(citadel: &Path, one: Option<(u64, u64, bool)>) { let _ = fs::remove_dir_all(one.map_or_else(|| home(citadel).join("downloading"), |(id, file, sound)| arriving(citadel, id, file, sound))); }
+/// Downloads one of a mod's files from GameBanana and checks it. `part` hears how many bytes have arrived, and of how many. When it says no the download stops, and the next one for this file carries on from there.
+pub fn fetch(citadel: &Path, id: u64, file: u64, sound: bool, part: &dyn Fn(u64, u64) -> bool) -> Res<Option<Fetched>> {
+    let page = about(id, sound, "ProfilePage")?;
+    let f = page["_aFiles"].as_array().into_iter().flatten().find(|f| f["_idRow"].as_u64() == Some(file)).ok_or("That file isn't on GameBanana any more.")?;
+    if f["_sAvResult"].as_str() != Some("clean") { return Err("GameBanana's virus scan hasn't cleared this file, so it wasn't downloaded.".into()); }
+    let name = f["_sFile"].as_str().unwrap_or_default().to_string();
+    let ext = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    if !["vpk", "zip", "7z", "rar"].contains(&ext.as_str()) { return Err(format!("Aimlock can't open .{ext} files. Get this one from its page.")); }
+    let dir = arriving(citadel, id, file, sound);
     fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
-    let r = download_to(citadel, &dir, id, file, sound, replace, part);
-    let _ = fs::remove_dir_all(&dir);
-    let (title, from, page) = r?;
+    let (size, to) = (f["_nFilesize"].as_u64().unwrap_or(0), dir.join(format!("mod.{ext}")));
+    let arrived = || fs::metadata(&to).map_or(0, |m| m.len());
+    let (mut had, mut stuck) = (arrived(), 0);
+    // GameBanana often hangs up partway through a large file, so carry on from there for as long as more arrives. There's nothing left to ask for when it was stopped right at the end.
+    while size == 0 || arrived() < size {
+        if !part(arrived(), size) { return Ok(None); }
+        let mut c = curl().args(["--continue-at", "-", "--speed-limit", "1", "--speed-time", "30", "--max-filesize", &(size + 1).to_string()]).arg("-o").arg(&to).arg(format!("https://gamebanana.com/dl/{file}")).spawn().map_err(|_| OFFLINE)?;
+        let done = loop {
+            if let Some(s) = c.try_wait().map_err(text)? { break s.success(); }
+            if !part(arrived(), size) { let _ = c.kill().and_then(|_| c.wait()); return Ok(None); }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        };
+        if done { break; }
+        let now = arrived();
+        stuck = if now > had { 0 } else { stuck + 1 };
+        if stuck == 3 { return Err("The download stopped. Check your internet connection and try again.".into()); }
+        had = now;
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    let mut sum = md5::Context::new();
+    std::io::copy(&mut fs::File::open(&to).map_err(text)?, &mut sum).map_err(text)?;
+    if Some(format!("{:x}", sum.compute()).as_str()) != f["_sMd5Checksum"].as_str() { discard(citadel, Some((id, file, sound))); return Err("The download doesn't match GameBanana's checksum, so it wasn't used. Try again.".into()); }
+    Ok(Some(Fetched { to, id, file, sound, name, page }))
+}
+/// Adds a mod that was fetched, and returns its name. `bare` saves its pictures even if they're sensitive ones.
+pub fn install(citadel: &Path, got: Fetched, replace: Option<&str>, bare: bool) -> Res<String> {
+    let Fetched { to, id, file, sound, name, page } = got;
+    let mut title = page["_sName"].as_str().unwrap_or(&name).to_string();
+    // A second file of the same mod needs a name of its own.
+    if replace.is_none() && library(citadel)?.packs.values().any(|k| k.name == title && k.from.as_ref().is_some_and(|f| f.file != file)) { title = format!("{title} ({})", name.rsplit_once('.').map_or(name.as_str(), |n| n.0)); }
+    let image = shot_urls(&page).into_iter().next().filter(|_| ending(&page).is_empty()).unwrap_or_default();
+    // A mod can have several files, so an update is one newer than all of these.
+    let date = page["_aFiles"].as_array().into_iter().flatten().filter_map(|f| f["_tsDateAdded"].as_u64()).max().unwrap_or(0);
+    let from = From { id, file, sound, date, image, by: author(&page) };
+    add(citadel, &to, &title, Some(from.clone()), replace)?;
+    discard(citadel, Some((id, file, sound)));
     keep(citadel, &from, page, bare);
     Ok(title)
 }
 fn curl() -> std::process::Command { let mut c = windows_tool("curl.exe"); c.args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20"]); c }
 const OFFLINE: &str = "Couldn't reach GameBanana. Check your internet connection and try again.";
+/// The newest Aimlock on GitHub, or nothing while none is public. Only for the button that asks for it.
+pub fn released() -> Res<Option<String>> {
+    let no = "Couldn't reach GitHub. Check your internet connection and try again.";
+    let r = curl().args(["--max-time", "30", "-w", "\n%{http_code}", "https://api.github.com/repos/Vanzal/Aimlock/releases/latest"]).output().map_err(|_| no)?;
+    let out = String::from_utf8_lossy(&r.stdout);
+    match out.rsplit_once('\n') {
+        Some((_, "404")) => Ok(None),
+        Some((page, "200")) => serde_json::from_str::<serde_json::Value>(page).ok().and_then(|p| Some(Some(p["tag_name"].as_str()?.trim_start_matches('v').to_string()))).ok_or_else(|| no.into()),
+        Some((_, "403" | "429")) => Err("GitHub is busy. Try again in an hour.".into()),
+        _ => Err(no.into()),
+    }
+}
+/// Whether version `a` comes after `b`.
+pub fn newer(a: &str, b: &str) -> bool { let n = |v: &str| v.split('.').map(|p| p.parse().unwrap_or(0)).collect::<Vec<u32>>(); n(a) > n(b) }
 /// What GameBanana says about a mod: its `ProfilePage`, or its `Updates`.
 fn about(id: u64, sound: bool, what: &str) -> Res<serde_json::Value> {
     let r = curl().args(["--max-time", "60"]).arg(format!("https://gamebanana.com/apiv11/{}/{id}/{what}", if sound { "Sound" } else { "Mod" })).output().map_err(|_| OFFLINE)?;
@@ -610,42 +669,4 @@ pub fn pictures(citadel: &Path, bare: bool) -> Res<()> {
 pub fn picture(citadel: &Path, name: &str) -> Option<Vec<u8>> {
     if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return None; }
     fs::read(shots(citadel).join(name)).ok()
-}
-fn download_to(citadel: &Path, dir: &Path, id: u64, file: u64, sound: bool, replace: Option<&str>, part: &(dyn Fn(f32) + Sync)) -> Res<(String, From, serde_json::Value)> {
-    let page = about(id, sound, "ProfilePage")?;
-    let f = page["_aFiles"].as_array().into_iter().flatten().find(|f| f["_idRow"].as_u64() == Some(file)).ok_or("That file isn't on GameBanana any more.")?;
-    if f["_sAvResult"].as_str() != Some("clean") { return Err("GameBanana's virus scan hasn't cleared this file, so it wasn't downloaded.".into()); }
-    let name = f["_sFile"].as_str().unwrap_or_default();
-    let ext = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
-    if !["vpk", "zip", "7z", "rar"].contains(&ext.as_str()) { return Err(format!("Aimlock can't open .{ext} files. Get this one from its page.")); }
-    let (size, to) = (f["_nFilesize"].as_u64().unwrap_or(0), dir.join(format!("mod.{ext}")));
-    let arrived = || fs::metadata(&to).map_or(0, |m| m.len());
-    let (mut had, mut stuck) = (0, 0);
-    // GameBanana often hangs up partway through a large file, so carry on from there for as long as more arrives.
-    loop {
-        let mut c = curl().args(["--continue-at", "-", "--speed-limit", "1", "--speed-time", "30", "--max-filesize", &(size + 1).to_string()]).arg("-o").arg(&to).arg(format!("https://gamebanana.com/dl/{file}")).spawn().map_err(|_| OFFLINE)?;
-        let done = loop {
-            if let Some(s) = c.try_wait().map_err(text)? { break s.success(); }
-            part(arrived() as f32 / size.max(1) as f32);
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        };
-        if done { break; }
-        let now = arrived();
-        stuck = if now > had { 0 } else { stuck + 1 };
-        if stuck == 3 { return Err("The download stopped. Check your internet connection and try again.".into()); }
-        had = now;
-        std::thread::sleep(std::time::Duration::from_secs(1));
-    }
-    let mut sum = md5::Context::new();
-    std::io::copy(&mut fs::File::open(&to).map_err(text)?, &mut sum).map_err(text)?;
-    if Some(format!("{:x}", sum.compute()).as_str()) != f["_sMd5Checksum"].as_str() { return Err("The download doesn't match GameBanana's checksum, so it wasn't used. Try again.".into()); }
-    let mut title = page["_sName"].as_str().unwrap_or(name).to_string();
-    // A second file of the same mod needs a name of its own.
-    if replace.is_none() && library(citadel)?.packs.values().any(|k| k.name == title && k.from.as_ref().is_some_and(|f| f.file != file)) { title = format!("{title} ({})", name.rsplit_once('.').map_or(name, |n| n.0)); }
-    let image = shot_urls(&page).into_iter().next().filter(|_| ending(&page).is_empty()).unwrap_or_default();
-    // A mod can have several files, so an update is one newer than all of these.
-    let date = page["_aFiles"].as_array().into_iter().flatten().filter_map(|f| f["_tsDateAdded"].as_u64()).max().unwrap_or(0);
-    let from = From { id, file, sound, date, image, by: author(&page) };
-    add(citadel, &to, &title, Some(from.clone()), replace)?;
-    Ok((title, from, page))
 }
