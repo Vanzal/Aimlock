@@ -56,6 +56,9 @@ nav button[aria-current] { background: var(--ice); color: var(--ink); font-weigh
 nav em { margin-left: auto; font: 600 12px/20px "Segoe UI", sans-serif; padding: 0 7px; border-radius: 5px; background: var(--lav); color: var(--ink); }
 
 main { grid-row: 3; grid-column: 2; overflow: hidden auto; padding: 18px max(24px, calc((100% - 1480px) / 2)) 28px; scrollbar-gutter: stable; }
+/* Pages of cards use the whole window. Text would be too long to read there. */
+main.wide { padding-inline: 24px; }
+.wide .row > input[type=text] { max-width: 440px; }
 #bg { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; }
 #bg g[stroke] { stroke: color-mix(in srgb, var(--bg), var(--line) 47%); }
 #bg g[fill]:not([stroke]), #bg circle[fill] { fill: color-mix(in srgb, var(--bg), var(--line) 70%); }
@@ -185,7 +188,7 @@ input[type=text].name:hover, input[type=text].name:focus { border-color: var(--l
 .seg small { font-size: 12px; font-weight: 400; color: var(--muted); }
 .seg svg.i { width: 16px; height: 16px; }
 .seg button[data-v=clash] svg { color: var(--warn); }
-.library { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(204px, 23%), 1fr)); gap: 12px; margin-bottom: 14px; }
+.library { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(204px, 10%, 232px), 1fr)); gap: 12px; margin-bottom: 14px; }
 .modcard { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .modcard:hover { border-color: var(--lav); }
 .top { position: relative; overflow: hidden; background: var(--side); }

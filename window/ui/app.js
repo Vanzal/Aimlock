@@ -292,6 +292,7 @@ function render() {
   if (!cfg) return;
   const main = $('#main'), html = view[page]();
   if (shown === page) put(main, html); else { main.innerHTML = html; main.scrollTop = 0; shown = page; }
+  main.className = ['Mods library', 'Hero skins'].includes(page) || page === 'Store' && !shop.mod ? 'wide' : '';
   shell(); paint(); sheet();
 }
 function go(p) { page = p; render(); enter[p]?.(true); }

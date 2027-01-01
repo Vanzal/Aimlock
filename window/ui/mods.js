@@ -86,6 +86,8 @@ const TILE = { Skins: 'Hero skins', Sounds: 'Sounds', HUD: 'Crosshair', Map: 'Ma
 const modPic = m => face(m) ? `<img src="${esc(face(m))}" alt="" loading="lazy">` : `<span class="none">${icon(m.id === 'look' ? 'Heroes' : TILE[m.kinds[0]] || 'Mods library')}</span>`;
 const lostTo = m => m.loses.map(([id, n]) => modOf(id).name + (n ? ` (${files(n)})` : ''));
 const lostWords = m => m.loses.length ? `<small class="warn" title="${esc(lostTo(m).join('\n'))}">Partly replaced by ${esc(few(lostTo(m)))}.</small>` : '';
+// Sounds have no pictures on GameBanana.
+const faceless = () => lib.mods.filter(m => m.from && !m.from.sound && !m.picture).length;
 const keeper = m => !m.owner ? '' : /Aimlock|CompLock|Manager/.test(m.owner) ? `Looked after by ${m.owner}` : m.owner;
 const facts = m => [isOn(m) && m.parts.filter(isOn).map(p => `pak${pad(p.slot)}`).slice(0, 2).join(', ') + (m.parts.filter(isOn).length > 2 ? '…' : ''), m.heroes.length > 3 ? `${m.heroes.length} heroes` : m.heroes.map(heroName).join(', '), m.kinds.join(', '), size(m.size)];
 const small = l => `<small>${l.filter(Boolean).map(esc).join(' · ')}</small>`;
@@ -134,7 +136,7 @@ const modPages = {
     return `${top}<p class="sub">Drop .vpk, .zip, .7z or .rar files anywhere in this window to add them. When two mods change the same thing, the one that comes first wins. Close Deadlock before you change anything.</p>
 ${st.hidden ? '<div class="box"><p class="warn">Deadlock was last started without mods. “Start Deadlock” turns them all on again.</p></div>' : ''}
 ${theirs ? `<div class="box strip"><div><b>Bring over your mods</b><p>Deadlock Mod Manager looks after ${theirs === 1 ? '1 pack here. Bring it over to turn it' : `${theirs} packs here. Bring them over to turn them`} on and off in Aimlock. Its own files stay where they are, and the pictures come from GameBanana.</p></div><button class="btn main" data-do="modbring" ${st.busy ? 'disabled' : ''}>${theirs === 1 ? 'Bring it over' : 'Bring them over'}</button></div>` : ''}
-<div class="row"><input type="text" id="modq" data-in="modq" value="${esc(sift.q)}" placeholder="Search your mods" aria-label="Search your mods" maxlength="60" spellcheck="false">${choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero)}${choice('modkind', 'Kind', [['', 'All kinds'], ...kinds.map(k => [k, k])], sift.kind)}</div>
+<div class="row"><input type="text" id="modq" data-in="modq" value="${esc(sift.q)}" placeholder="Search your mods" aria-label="Search your mods" maxlength="60" spellcheck="false">${choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero)}${choice('modkind', 'Kind', [['', 'All kinds'], ...kinds.map(k => [k, k])], sift.kind)}${faceless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>Get ${faceless() === 1 ? '1 missing picture' : `${faceless()} missing pictures`}</button>` : ''}</div>
 <div class="row"><div class="seg" role="group" aria-label="Which mods">${TABS.map(([t, n]) => { const c = lib.mods.filter(m => inTab(m, t)).length; return `<button data-do="modtab" data-v="${t}" aria-pressed="${sift.tab === t}">${t === 'clash' && c ? icon('warn') : ''}${n} <small>${c}</small></button>`; }).join('')}</div><span class="sp"></span>${lib.list.some(m => m.from) ? `<button class="btn" data-do="updates" title="Also gets the pictures that are missing" ${st.busy ? 'disabled' : ''}>Check for updates</button>` : ''}<div class="seg" role="group" aria-label="View">${view('', 'Cards')}${view('1', 'List')}</div></div>
 <div class="${st.busy ? 'off' : ''}" ${st.busy ? 'inert' : ''}>${!seen.length ? `<div class="box"><p>${lib.list.length ? 'No mods here. Try another tab, or clear the search.' : 'You have no mods yet. Add one, or look in the Store.'}</p></div>` : sift.list ? `<div class="box rows">${seen.map(modRow).join('')}</div>` : `<div class="library">${seen.map(modCard).join('')}</div>`}
 <div class="box"><h3>Profiles</h3><p>A profile remembers which mods are on and their order. Click one to switch to it.</p>
@@ -156,6 +158,12 @@ const typed = { profile: v => { called = v; render(); }, modq: v => { sift.q = v
 const modActs = {
   plain: () => invoke('start_deadlock', { plain: true }),
   modadd: () => mods({ Add: [] }), modbring: () => mods({ BringOver: bare }),
+  modpics: async () => {
+    note = null;
+    await mods({ Pictures: bare });
+    const n = faceless();
+    if (!note) say(!n ? 'Your mods have their pictures now.' : `${n === 1 ? '1 mod' : `${n} mods`} still without a picture. ${bare ? 'GameBanana may not have one, or you may be offline.' : 'Authors can mark pictures as sensitive. You can switch those on in Settings.'}`, n ? 'plain' : 'ok');
+  },
   modon: id => { const m = modOf(id); return mods({ Arrange: isOn(m) ? lib.list.filter(p => isOn(p) && p.set !== id).map(p => p.id) : [...onIds(), ...stack(chosen(m)).map(p => p.id)] }); },
   options: id => { pickOptions(modOf(id)); render(); }, optclose: () => { opts = null; render(); },
   option: id => { const { on, set } = opts; if (!on.delete(id)) { on.add(id); for (const r of modOf(set).parts.find(p => p.id === id).rivals) on.delete(r); } render(); },

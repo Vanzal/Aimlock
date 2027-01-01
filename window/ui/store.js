@@ -180,7 +180,7 @@ Object.assign(modPages, {
     if (shop.mod) return modPage(shop.mod);
     const narrow = shop.cat || shop.q.trim(), pages = Math.ceil(shop.n / PER);
     const kinds = [...KINDS, ...(tags || []).map(([id, n]) => [id, `Skins: ${n}`])], sorts = narrow ? SORTS.slice(1) : SORTS;
-    return `<div class="row"><h1>Store</h1><span class="sp"></span>${bareSwitch()}</div><p class="sub">Mods made by the community, from gamebanana.com. Aimlock only goes online here, in Hero skins, in Stats and when you check for updates, bring mods over or switch on sensitive pictures.</p>
+    return `<div class="row"><h1>Store</h1><span class="sp"></span>${bareSwitch()}</div><p class="sub">Mods made by the community, from gamebanana.com. Aimlock only goes online here, in Hero skins, in Stats and when you check for updates, get missing pictures, bring mods over or switch on sensitive pictures.</p>
 <div class="row"><input type="text" id="search" data-in="search" value="${esc(shop.q)}" placeholder="Search by name" aria-label="Search by name" maxlength="60" spellcheck="false">${choice('kind', 'Kind', kinds, shop.cat)}${choice('sort', 'Order', sorts, shop.sort || (narrow ? 'Generic_MostLiked' : ''))}</div>
 ${shop.error ? failedBox(shop.error, 'retry') : !shop.list ? '<p class="sub">Asking GameBanana…</p>' : shop.list.length ? goods(shop.list) : '<p class="sub">Nothing found. Try fewer or other words.</p>'}
 ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><button class="btn" data-do="turn" data-v="-1" ${shop.page > 1 ? '' : 'disabled'}>Previous</button><span class="quiet">Page ${shop.page} of ${pages}</span><button class="btn" data-do="turn" data-v="1" ${shop.page < pages ? '' : 'disabled'}>Next</button></div>` : ''}`;

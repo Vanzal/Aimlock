@@ -20,7 +20,7 @@ A small Windows app that recolours Deadlock's heroes, map and sky, and swaps its
 - **Stats:** a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards, from [deadlock-api.com](https://deadlock-api.com)
 - **Pack:** apply, save or remove in one click. It uses a free addon slot, leaves other mods alone, and shows which ones change the same files
 
-The Store, Hero skins, "Check for updates", "Bring them over" and switching on "Show sensitive pictures" contact GameBanana. Stats and Hero skins contact deadlock-api.com, which has the hero portraits. Nothing else uses the internet. There's no account and no tracking.
+The Store, Hero skins, "Check for updates", "Get missing pictures", "Bring them over" and switching on "Show sensitive pictures" contact GameBanana. Stats and Hero skins contact deadlock-api.com, which has the hero portraits. Nothing else uses the internet. There's no account and no tracking.
 
 ## Status
 
