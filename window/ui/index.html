@@ -11,7 +11,7 @@
 <main id="main"></main>
 <footer id="foot"></footer>
 <dialog id="options" aria-labelledby="optname"></dialog>
-<dialog id="zoom" aria-label="Picture"></dialog>
+<dialog id="zoom" data-do="shrink" aria-label="Picture"></dialog>
 <!-- Aimlock's own drawing: sights, paint, spray cans and street lamps. -->
 <svg id="bg" aria-hidden="true"><defs>
 <path id="drop" d="M0-15C6-5 10 0 10 6a10 10 0 0 1-20 0C-10 0-6-5 0-15z"/>
@@ -28,6 +28,6 @@
 <g class="bg-b"><use href="#drop" transform="translate(376 226) scale(.8)"/><use href="#drop" transform="translate(520 322) scale(.6)"/><use href="#drop" transform="translate(30 280) scale(.9)"/><use href="#drop" transform="translate(398 494) scale(.7)"/><use href="#drop" transform="translate(238 48) scale(.6)"/></g>
 <g class="bg-f"><use href="#spark" x="26" y="36"/><use href="#spark" x="370" y="42"/><use href="#spark" transform="translate(574 42) scale(1.5)"/><use href="#spark" x="488" y="200"/><use href="#spark" transform="translate(120 290) scale(1.3)"/><use href="#spark" x="316" y="396"/><use href="#spark" x="30" y="514"/><use href="#spark" x="622" y="330"/><circle cx="410" cy="176" r="2.5"/><circle cx="210" cy="186" r="2"/><circle cx="268" cy="414" r="2.5"/><circle cx="622" cy="128" r="2"/><circle cx="500" cy="262" r="2"/><circle cx="352" cy="278" r="2"/><circle cx="216" cy="440" r="2"/><circle cx="500" cy="540" r="2.5"/><circle cx="18" cy="200" r="2.5"/></g>
 </pattern></defs><rect width="100%" height="100%" fill="url(#p)"/></svg>
-<script src="scene.js"></script><script src="mods.js"></script><script src="store.js"></script><script src="skin.js"></script><script src="stats.js"></script><script src="tune.js"></script><script src="app.js"></script>
+<script src="scene.js"></script><script src="mods.js"></script><script src="store.js"></script><script src="loads.js"></script><script src="skin.js"></script><script src="stats.js"></script><script src="tune.js"></script><script src="app.js"></script>
 </body>
 </html>

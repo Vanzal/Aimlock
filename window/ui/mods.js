@@ -8,6 +8,9 @@ let opts = null;
 let fresh = {}, checked = false;
 // What the library page shows: words to look for, a hero, a kind, a tab, and whether it's a list instead of cards.
 const sift = { q: '', hero: '', kind: '', tab: '', list: localStorage.modlist === '1' };
+// The mods ticked to change together, or null while nobody is ticking. Only the ones on show count, so a search never hides what Delete would take.
+let batch = null;
+const inBatch = () => lib.mods.filter(m => batch?.has(m.id) && !m.owner && fits(m));
 const TABS = [['', 'All'], ['on', 'On'], ['off', 'Off'], ['clash', 'Conflicts', 'Copies']];
 const isOn = m => m.slot !== null, onIds = () => lib.list.filter(isOn).map(m => m.id);
 // `lib.list` has every pack. `lib.mods` has one entry for all packs of a download, which are its options, in `parts`.
@@ -44,8 +47,9 @@ function fits(m) {
   const all = [m.name, by(m), ...m.parts.map(p => p.name), ...m.heroes.map(heroName), ...kindsOf(m)].join(' ').toLowerCase();
   return inTab(m, sift.tab) && (!sift.hero || m.heroes.includes(sift.hero)) && (!sift.kind || kindsOf(m).includes(sift.kind)) && sift.q.toLowerCase().split(/\s+/).every(w => all.includes(w));
 }
+const movable = m => isOn(m) && !m.owner;
 // The mod shown before or after this one that Aimlock may move. Packs of other programs keep their numbers.
-const beside = (id, by) => { const l = lib.mods.filter(m => isOn(m) && !m.owner && fits(m)).map(m => m.id); return l[l.indexOf(id) + by]; };
+const beside = (id, by) => { const l = lib.mods.filter(m => movable(m) && fits(m)).map(m => m.id); return l[l.indexOf(id) + by]; };
 const size = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)}\u00a0GB` : n >= 1e6 ? `${Math.round(n / 1e6)}\u00a0MB` : `${Math.max(1, Math.round(n / 1e3))}\u00a0KB`;
 const heroName = id => (st.heroes.find(h => h[0] === id) || [0, id])[1];
 
@@ -61,25 +65,26 @@ const listed = l => new Intl.ListFormat('en-GB').format(l);
 const few = l => listed(l.length > 3 ? [...l.slice(0, 2), `${l.length - 2} more mods`] : l);
 const button = (act, v) => $(`#main [data-do=${act}][data-v="${CSS.escape(v)}"]`);
 
+// Does a job, if there is one, and reads the mods again. Returns what went wrong, if anything.
 async function mods(job = null) {
   if (!st.game) return;
-  const { do: act, v } = document.activeElement?.dataset || {}, get = job?.Download, load = async job => { const l = await invoke('library', { job }); lib = { ...l, mods: grouped(l.list) }; };
-  let had = null;
+  const { do: act, v } = document.activeElement?.dataset || {}, load = async job => { const l = await invoke('library', { job }); lib = { ...l, mods: grouped(l.list) }; };
+  let had = null, no;
   try {
     if (job?.Add && !lib) await load(null);
     had = new Set(lib?.list.map(m => m.id));
     await load(job);
-    // Something new with options asks which ones to use. An update keeps the ones picked before.
-    const now = get ? p => !get.replace && p.from?.file === get.file && p.from.sound === get.sound : p => job?.Add && !had.has(p.id);
-    const m = lib.mods.find(m => m.parts.length > 1 && m.parts.some(now));
+    // Something added with options asks which ones to use. Downloads have a button for it, as they can land while the user is busy.
+    const m = lib.mods.find(m => m.parts.length > 1 && m.parts.some(p => job?.Add && !had.has(p.id)));
     if (m) pickOptions(m);
-  } catch (e) { warn(e); if (job) try { await load(null); } catch { /* The same message again. */ } }
+  } catch (e) { no = e; warn(e); if (job) try { await load(null); } catch { /* The same message again. */ } }
   doomed = '';
   render();
   // The list can't be used during a job, which drops the focus, and the mod may have moved since.
-  if (!job || !act || v === undefined || document.activeElement?.type === 'text') return;
+  if (!job || !act || v === undefined || document.activeElement?.type === 'text') return no;
   const b = button(act, v);
   (b?.disabled ? b.parentElement.querySelector('button:enabled') : b)?.focus({ preventScroll: true });
+  return no;
 }
 // ---- Drawing ----
 const face = m => m.picture && (bare || !m.picture.endsWith('-covered')) ? `http://picture.localhost/${m.picture}` : '';
@@ -95,6 +100,12 @@ const small = l => `<small>${l.filter(Boolean).map(esc).join(' · ')}</small>`;
 const openName = m => `<button class="name" data-do="modopen" data-v="${esc(m.id)}" title="${esc(m.name)}">${esc(m.name)}</button>`;
 const onOff = m => toggle('', 'modon', isOn(m), `data-v="${esc(m.id)}" ${m.owner ? 'disabled' : ''} aria-label="${esc(m.name)}"`);
 const options = (m, words = 'Options ') => m.parts.length > 1 ? `<button class="btn options" data-do="options" data-v="${esc(m.id)}" aria-label="Options of ${esc(m.name)}, ${chosen(m).length} of ${m.parts.length} picked" title="Options">${icon('Settings')}${words}<small>${chosen(m).length}${words ? ' of ' : '/'}${m.parts.length}</small></button>` : '';
+const isFirst = m => lib.mods.find(movable) === m;
+const toTop = m => movable(m) ? `<button class="btn sq" data-do="modtop" data-v="${esc(m.id)}" ${isFirst(m) ? 'disabled' : ''} aria-label="Move ${esc(m.name)} to the top" title="Move to the top">${icon('first')}</button>` : '';
+// Covers the whole mod while ticking, so a click anywhere on it counts.
+const tickBox = m => batch && !m.owner ? `<button class="tick" role="checkbox" data-do="modtick" data-v="${esc(m.id)}" aria-checked="${batch.has(m.id)}" aria-label="${esc(m.name)}"><i>${icon('ok')}</i></button>` : '';
+// Mods that are on can be dragged to another place.
+const held = m => movable(m) ? `data-mod="${esc(m.id)}"` : '';
 // Asking twice takes the room of the arrows.
 function modButtons(m) {
   const v = `data-v="${esc(m.id)}"`, sure = doomed === m.id, move = (act, by, i, way) => `<button class="btn sq" data-do="${act}" ${v} ${beside(m.id, by) ? '' : 'disabled'} aria-label="Move ${esc(m.name)} ${way}" title="Move ${way}">${icon(i)}</button>`;
@@ -102,14 +113,14 @@ function modButtons(m) {
 }
 function modCard(m) {
   const over = covers(m).map(x => x.name);
-  return `<div class="modcard ${isOn(m) ? '' : 'rest'}"><div class="top"><button data-do="modopen" data-v="${esc(m.id)}" tabindex="-1" aria-hidden="true">${modPic(m)}</button>${m.id in fresh ? `<button class="badge new" data-do="update" data-v="${esc(m.id)}">${icon('Again')}Update</button>` : ''}${m.loses.length ? `<span class="badge" title="${esc(lostTo(m).join('\n'))}">${icon('Copies')}Partly replaced</span>` : ''}</div>
+  return `<div class="modcard ${isOn(m) ? '' : 'rest'}" ${held(m)}>${tickBox(m)}<div class="top"><button data-do="modopen" data-v="${esc(m.id)}" tabindex="-1" aria-hidden="true">${modPic(m)}</button>${updateButton(m, 'badge new', icon('Again'))}${m.loses.length ? `<span class="badge" title="${esc(lostTo(m).join('\n'))}">${icon('Copies')}Partly replaced</span>` : ''}${toTop(m)}</div>
 <div class="words">${openName(m)}<small title="${esc(facts(m).filter(Boolean).join(' · '))}">${by(m) ? `By ${esc(by(m))}` : esc(facts(m).slice(1).filter(Boolean).join(' · '))}</small>${sift.tab === 'clash' ? lostWords(m) + (over.length ? `<small>Replaces part of ${esc(few(over))}.</small>` : '') : ''}</div>
 <div class="b">${m.owner ? `<small>${esc(keeper(m))}</small>` : (doomed === m.id ? '' : options(m, '')) + modButtons(m)}<span class="sp"></span>${onOff(m)}</div></div>`;
 }
 // A mod as a picture with its name, for the Home page.
 const modTile = m => `<button class="tile ${isOn(m) ? '' : 'rest'}" data-do="modopen" data-v="${esc(m.id)}"><span class="top">${modPic(m)}</span><b title="${esc(m.name)}">${esc(m.name)}</b><small>${isOn(m) ? '<i></i>On' : 'Off'}${by(m) ? ` · By ${esc(by(m))}` : ''}</small></button>`;
-const modRow = m => `<div class="mod lib ${isOn(m) ? '' : 'rest'}">${onOff(m)}<div class="top">${modPic(m)}</div><div>${openName(m)}${small([by(m) && `By ${by(m)}`, ...facts(m), keeper(m)])}${lostWords(m)}</div>
-${m.owner ? '' : `<div class="b">${m.id in fresh ? `<button class="btn main" data-do="update" data-v="${esc(m.id)}">Update</button>` : ''}${options(m)}${modButtons(m)}</div>`}</div>`;
+const modRow = m => `<div class="mod lib ${isOn(m) ? '' : 'rest'}" ${held(m)}>${tickBox(m)}${onOff(m)}<div class="top">${modPic(m)}</div><div>${openName(m)}${small([by(m) && `By ${by(m)}`, ...facts(m), keeper(m)])}${lostWords(m)}</div>
+${m.owner ? '' : `<div class="b">${updateButton(m, 'btn main')}${options(m)}${modButtons(m)}${doomed === m.id ? '' : toTop(m)}</div>`}</div>`;
 // ---- Options ----
 function pickOptions(m) { opts = { set: m.id, on: new Set(chosen(m).map(p => p.id)) }; }
 function profileSheet() {
@@ -140,32 +151,107 @@ ${opts.said ? `<p class="warn">${esc(opts.said)}</p>` : ''}
 <div class="btns">${m.parts.some(p => p.from?.file && /^pak\d+$/i.test(p.part)) ? `<button class="btn" data-do="optnames" title="From GameBanana" ${st.busy ? 'disabled' : ''}>Get names</button>` : ''}<span class="sp"></span><button class="btn" data-do="optclose">Cancel</button><button class="btn main" data-do="optsave" ${st.busy || !on.size && !isOn(m) ? 'disabled' : ''}>${!isOn(m) ? 'Turn on' : on.size ? 'Save' : 'Turn off'}</button></div>`);
   if (!d.open) d.showModal();
 }
+// What can be done with the ticked mods.
+function batchBar(list) {
+  const l = inBatch(), all = list.filter(m => !m.owner), no = f => st.busy || !l.some(f) ? 'disabled' : '', sure = doomed === '*' && l.length;
+  return `<div class="box strip batch" role="group" aria-label="Ticked mods"><b>${l.length} picked</b><button class="link" data-do="batchall" ${all.length ? '' : 'disabled'}>${all.length && l.length === all.length ? 'Pick none' : 'Pick all'}</button><span class="sp"></span>
+<button class="btn" data-do="batchon" ${no(m => !isOn(m))}>Turn on</button><button class="btn" data-do="batchoff" ${no(isOn)}>Turn off</button><button class="btn" data-do="batchtop" ${no(isOn)}>${icon('first')}Move to top</button><button class="btn ${sure ? 'bad' : ''}" data-do="batchdelete" ${no(() => true)}>${icon('bin')}${sure ? `Really delete ${l.length}?` : 'Delete'}</button><button class="btn main" data-do="batch">Done</button></div>`;
+}
 const modPages = {
   'Mods library'() {
     const free = st.game && !st.busy ? '' : 'disabled';
-    const top = head('Mods library', 'Mods you have downloaded or added. When two change the same thing, the first one wins.', `<button class="btn sq" data-do="modlook" aria-label="Look again" title="Look for changes in the folder" ${free}>${icon('Again')}</button><button class="btn" data-do="modadd" title="Or drop .vpk, .zip, .7z or .rar files anywhere in this window" ${free}>${icon('Plus')}Add mods…</button>`,
+    const top = head('Mods library', 'Mods you have downloaded or added. When two change the same thing, the first one wins. Drag them to change the order.', `<button class="btn sq" data-do="modlook" aria-label="Look again" title="Look for changes in the folder" ${free}>${icon('Again')}</button><button class="btn" data-do="modadd" title="Or drop .vpk, .zip, .7z or .rar files anywhere in this window" ${free}>${icon('Plus')}Add mods…</button>`,
       `<button class="bare" data-do="addons" aria-label="Open the addons folder" title="Open the addons folder" ${st.game ? '' : 'disabled'}>${icon('Folder')}</button>${lib ? `<span class="count"><b>${lib.mods.filter(isOn).length}</b> on</span>` : ''}`);
     if (!st.game) return `${top}<p class="sub">Your mods appear here once Deadlock is found.</p>`;
     if (!lib) return `${top}<p class="sub">Looking at your mods…</p>`;
     const theirs = lib.list.filter(m => m.owner === 'Deadlock Mod Manager').length, n = faceless();
     const heroes = st.heroes.filter(([h]) => h === sift.hero || lib.list.some(m => m.heroes.includes(h))), kinds = ['Skins', 'Sounds', 'HUD', 'Map', 'Other'].filter(k => k === sift.kind || lib.list.some(m => kindsOf(m).includes(k)));
     const list = lib.mods.filter(fits), view = (v, n) => `<button data-do="modview" data-v="${v}" aria-pressed="${sift.list === !!v}" aria-label="${n}" title="${n}">${icon(n)}</button>`;
-    return `${top}<div class="row tools">${searchBox('modq', sift.q, 'Search mods or authors')}${withIcon('Person', choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero))}${withIcon('Tag', choice('modkind', 'Category', [['', 'All categories'], ...kinds.map(k => [k, k])], sift.kind))}${n || nameless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>${icon('Get')}Get ${n === 1 ? '1 missing picture' : n ? `${n} missing pictures` : 'missing details'}</button>` : ''}</div>
-<div class="row tools">${segs('modtab', TABS.map(([t, n, i]) => [t, n, i, lib.mods.filter(m => inTab(m, t)).length]), sift.tab, 'Which mods')}<span class="sp"></span><div class="seg" role="group" aria-label="View">${view('', 'Cards')}${view('1', 'List')}</div></div>
+    const due = Object.keys(fresh).filter(id => fresh[id] && modOf(id) && !loadOf(modOf(id).from.id, modOf(id).from.sound)).length;
+    return `${top}<div class="row tools">${searchBox('modq', sift.q, 'Search mods or authors')}${heroPick('modhero', [['', 'All heroes'], ...heroes], sift.hero)}${withIcon('Tag', choice('modkind', 'Category', [['', 'All categories'], ...kinds.map(k => [k, k])], sift.kind))}${n || nameless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>${icon('Get')}Get ${n === 1 ? '1 missing picture' : n ? `${n} missing pictures` : 'missing details'}</button>` : ''}${due > 1 ? `<button class="btn main" data-do="updateall">${icon('Again')}Update all ${due}</button>` : ''}</div>
+<div class="row tools">${segs('modtab', TABS.map(([t, n, i]) => [t, n, i, lib.mods.filter(m => inTab(m, t)).length]), sift.tab, 'Which mods')}<span class="sp"></span><button class="btn" data-do="batch" aria-pressed="${!!batch}" title="Turn several mods on or off, move or delete them together" ${list.some(m => !m.owner) || batch ? '' : 'disabled'}>${icon('ok')}Select</button><div class="seg" role="group" aria-label="View">${view('', 'Cards')}${view('1', 'List')}</div></div>
+${batch ? batchBar(list) : ''}
 ${st.hidden ? `<div class="box strip"><span class="warn">${icon('warn')}</span><div><b>Deadlock was last started without mods</b><p>“Start Deadlock” turns them all on again.</p></div></div>` : ''}
 ${theirs ? `<div class="box strip"><span class="warn">${icon('warn')}</span><div><b>Bring over your mods</b><p>Deadlock Mod Manager looks after ${theirs === 1 ? '1 pack here. Bring it over to turn it' : `${theirs} packs here. Bring them over to turn them`} on and off in Aimlock. Its own files stay where they are, and the pictures come from GameBanana.</p></div><button class="btn main" data-do="modbring" ${st.busy ? 'disabled' : ''}>${theirs === 1 ? 'Bring it over' : 'Bring them over'}</button></div>` : ''}
 <div class="${st.busy ? 'off' : ''}" ${st.busy ? 'inert' : ''}>${!list.length ? `<div class="box"><p>${lib.list.length ? 'No mods here. Try another tab, or clear the search.' : 'You have no mods yet. Add one, or look in the Store.'}</p></div>` : sift.list ? `<div class="box rows">${list.map(modRow).join('')}</div>` : `<div class="library">${list.map(modCard).join('')}</div>`}</div>`;
   },
 };
-const enter = { 'Mods library': () => mods() };
-// Moves a mod with its options past the next one shown, and the other packs of ours close up around the locked ones.
+const enter = { 'Mods library': () => { batch = null; return mods(); } };
+// Moves mods with their options in front of another one, or behind it, and the other packs of ours close up around the locked ones.
+function reorder(ids, to, behind) {
+  const on = lib.list.filter(isOn), own = on.filter(m => !m.owner && !ids.includes(m.set)), there = own.filter(m => m.set === to);
+  if (!there.length) return;
+  own.splice(behind ? own.indexOf(there.at(-1)) + 1 : own.indexOf(there[0]), 0, ...on.filter(m => !m.owner && ids.includes(m.set)));
+  const want = on.map(m => m.owner ? m.id : own.shift().id);
+  if (want.some((id, i) => id !== on[i].id)) return mods({ Arrange: want });
+}
 // Scrolls along with the mod, so its button stays in reach and a second click moves the same mod again.
 async function shift(id, by) {
-  const on = lib.list.filter(isOn), own = on.filter(m => !m.owner && m.set !== id), past = own.filter(m => m.set === beside(id, by)), top = () => button('moddelete', id)?.getBoundingClientRect().top, y = top();
-  own.splice(by < 0 ? own.indexOf(past[0]) : own.indexOf(past.at(-1)) + 1, 0, ...on.filter(m => m.set === id));
-  await mods({ Arrange: on.map(m => m.owner ? m.id : own.shift().id) });
+  const top = () => button('moddelete', id)?.getBoundingClientRect().top, y = top();
+  await reorder([id], beside(id, by), by > 0);
   $('#main').scrollTop += top() - y || 0;
 }
+const first = ids => reorder(ids, lib.mods.find(m => movable(m) && !ids.includes(m.id))?.id);
+// The mod being dragged: its card, a copy that follows the mouse, and the mod it would land beside. Windows' own dragging is taken by files dropped on the window.
+let haul = null;
+function aimHaul() {
+  const { x, y, ids } = haul, at = document.elementFromPoint(x, y), c = at?.closest('[data-mod]');
+  // Between two cards the last place stays.
+  if (!c && at?.closest('.library, .rows') && !at.closest('.modcard, .mod')) return;
+  $('#main .before, #main .after')?.classList.remove('before', 'after');
+  haul.to = '';
+  if (!c || ids.includes(c.dataset.mod)) return;
+  const r = c.getBoundingClientRect();
+  haul.behind = sift.list ? y > r.top + r.height / 2 : x > r.left + r.width / 2;
+  haul.to = c.dataset.mod;
+  c.classList.add(haul.behind ? 'after' : 'before');
+}
+function scrollHaul(now) {
+  if (!haul?.ghost) return;
+  const m = $('#main'), r = m.getBoundingClientRect(), by = (haul.y < r.top + 50 ? -0.7 : haul.y > r.bottom - 50 ? 0.7 : 0) * (now - (haul.then ?? now));
+  haul.then = now;
+  if (by) { m.scrollTop += by; aimHaul(); }
+  requestAnimationFrame(scrollHaul);
+}
+function dropHaul(land) {
+  const h = haul;
+  haul = null;
+  if (!h?.ghost) return;
+  h.ghost.remove();
+  document.body.classList.remove('hauling');
+  $('#main .before, #main .after')?.classList.remove('before', 'after');
+  // Letting go of the mouse also counts as a click, which would open the mod.
+  const eat = e => { e.stopPropagation(); e.preventDefault(); };
+  addEventListener('click', eat, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', eat, true));
+  if (land && h.to && !st.busy) return reorder(h.ids, h.to, h.behind);
+}
+document.addEventListener('pointerdown', e => {
+  const c = e.target.closest?.('[data-mod]'), b = e.target.closest?.('button'), id = c?.dataset.mod;
+  if (!c || e.button || e.pointerType !== 'mouse' || st.busy || b && !/^mod(open|tick)$/.test(b.dataset.do)) return;
+  haul = { c, x0: e.clientX, y0: e.clientY, ids: batch?.has(id) ? inBatch().filter(isOn).map(m => m.id) : [id] };
+});
+document.addEventListener('pointermove', e => {
+  if (!haul) return;
+  if (!(e.buttons & 1)) return dropHaul();
+  [haul.x, haul.y] = [e.clientX, e.clientY];
+  const dx = haul.x - haul.x0, dy = haul.y - haul.y0;
+  if (!haul.ghost) {
+    if (Math.hypot(dx, dy) < 6) return;
+    const r = haul.c.getBoundingClientRect(), g = haul.ghost = haul.c.cloneNode(true);
+    g.classList.add('ghost'); g.inert = true;
+    Object.assign(g.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    if (haul.ids.length > 1) g.insertAdjacentHTML('beforeend', `<em>${haul.ids.length} mods</em>`);
+    document.body.append(g); document.body.classList.add('hauling');
+    $('#main').setPointerCapture(e.pointerId);
+    requestAnimationFrame(scrollHaul);
+  }
+  haul.ghost.style.transform = `translate(${dx}px, ${dy}px)`;
+  aimHaul();
+});
+document.addEventListener('pointerup', () => dropHaul(true));
+document.addEventListener('pointercancel', () => dropHaul());
+document.addEventListener('dragstart', e => e.preventDefault());
 // What to do with text typed or picked in the mods pages, by the box's `data-in`.
 const typed = {
   setup: v => { if (v === 'all') { opts = { profiles: true }; render(); } else if (v) { note = null; mods({ Arrange: lib.profiles[v].on }); } },
@@ -200,7 +286,20 @@ const modActs = {
     if (m.parts.every(p => isOn(p) === on.has(p.id))) return;
     return mods({ Arrange: inOrder([...rest.filter(p => p.slot < m.slot), ...picks.map(p => ({ id: p.id, slot: m.slot })), ...rest.filter(p => p.slot > m.slot)]) });
   },
-  modup: id => shift(id, -1), moddown: id => shift(id, 1),
+  modup: id => shift(id, -1), moddown: id => shift(id, 1), modtop: id => first([id]),
+  batch: () => { batch = batch ? null : new Set(); doomed = ''; render(); },
+  modtick: id => { if (!batch.delete(id)) batch.add(id); doomed = ''; render(); },
+  batchall: () => { const all = lib.mods.filter(m => !m.owner && fits(m)); batch = new Set(inBatch().length === all.length ? [] : all.map(m => m.id)); doomed = ''; render(); },
+  batchon: () => mods({ Arrange: [...onIds(), ...inBatch().filter(m => !isOn(m)).flatMap(m => stack(chosen(m))).map(p => p.id)] }),
+  batchoff: () => { const off = inBatch().map(m => m.id); return mods({ Arrange: lib.list.filter(p => isOn(p) && !off.includes(p.set)).map(p => p.id) }); },
+  batchtop: () => first(inBatch().filter(isOn).map(m => m.id)),
+  batchdelete: () => { if (doomed !== '*') { doomed = '*'; return render(); } return mods({ Delete: inBatch().flatMap(m => m.parts.map(p => p.id)) }); },
+  updateall: () => {
+    const l = Object.keys(fresh).map(modOf).filter(m => m && fresh[m.id] && !loadOf(m.from.id, m.from.sound));
+    for (const m of l) install(m.from.id, fresh[m.id], m.from.sound, m.parts[0].id);
+    const left = Object.keys(fresh).filter(id => fresh[id] === 0 && modOf(id)).length;
+    say(`Updating ${l.length} mods, one after the other.${left ? ` ${left === 1 ? '1 more has' : `${left} more have`} several files, so pick those yourself.` : ''}`, 'plain');
+  },
   modtab: v => { sift.tab = v; render(); }, modview: v => { sift.list = !!v; localStorage.modlist = v ? '1' : '0'; render(); },
   moddelete: async id => {
     if (doomed !== id) { doomed = id; return render(); }

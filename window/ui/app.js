@@ -14,14 +14,14 @@ const PLAIN = [142, 112, 92];
 const SWATCHES = [[0, 255, 0], [255, 0, 0], [0, 140, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [255, 128, 0], [255, 255, 255], [128, 255, 0], [255, 0, 110], [120, 60, 255], [0, 255, 150], [255, 200, 120], [160, 160, 170], [90, 20, 30], [15, 15, 18]];
 const SKIES = [['Game', 'Game default'], ['PitchBlack', 'Pitch black'], ['Custom', 'Custom']];
 const HITS = [['head', 'Headshot'], ['body', 'Body shot'], ['kill', 'Killing blow']];
-const PAGES = [['General', ['Home', 'Settings']], ['Mods', ['Mods library', 'Store']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail', 'Sounds']], ['Customisation', ['Crosshair', 'Hero skins', 'Skin editor', 'Performance', 'Stats']]];
+const PAGES = [['General', ['Home', 'Downloads', 'Settings']], ['Mods', ['Mods library', 'Store']], ['Looks', ['Heroes', 'Comp mode', 'Map and sky', 'Texture detail', 'Sounds']], ['Customisation', ['Crosshair', 'Hero skins', 'Skin editor', 'Performance', 'Stats']]];
 // The parts of the Settings page, with their icons.
 const PANELS = [['Game', [['Deadlock folder', 'Folder'], ['Your pack', 'Mods library'], ['Other mods', 'Copies']]], ['Aimlock', [['Window colours', 'Palette'], ['Sensitive pictures', 'Eye'], ['About', 'plain']]]];
 const ICONS = {
-  Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
+  Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Downloads: 'M9 1.8a7.2 7.2 0 1 0 .01 0M9 5.3v6.5M6.2 9.1L9 11.9l2.8-2.8', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
   'Map and sky': 'M2 15V8l4-2v9M6 15V3l5 2v10M11 15V8l5 2v5zM1 15h16', 'Texture detail': 'M2 3h14v12H2zM2 7h14M2 11h14M7 3v4M11 7v4M6 11v4', Crosshair: 'M9 2v4M9 12v4M2 9h4M12 9h4M9 8.9v.2',
   Sounds: 'M3 7v4h3l4 3V4L6 7zM13 6.5a4 4 0 0 1 0 5M15 4.5a7 7 0 0 1 0 9', Folder: 'M2 15V4h5l2 2h7v9z', Settings: 'M2 5h7M13 5h3M11 3v4M2 13h3M9 13h7M7 11v4',
-  'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5',
+  'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5', first: 'M4 3.5h10M9 15V7M5 11l4-4 4 4',
   Performance: 'M3.700 14.500a7.500 7.500 0 1 1 10.600 0M9 9.500L12 6', Stats: 'M2 15.500h14M4 13V9M9 13V3M14 13V6',
   bin: 'M3 5h12M7 5V3h4v2M4.500 5l.7 10h7.600l.7-10M7.500 8v4M10.500 8v4', Cards: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z', List: 'M3 3.500h3v3H3zM3 11.500h3v3H3zM9 5h6M9 13h6',
   Picture: 'M2.5 3h13v12h-13zM2.5 12l3.5-3.5 3 3 2-2 4.5 4M11.5 6.5v.1', 'Skin editor': 'M3 15l1-4 8-8 3 3-8 8zM10 5l3 3',
@@ -36,7 +36,7 @@ const icon = n => `<svg class="i" viewBox="0 0 18 18" aria-hidden="true"><path d
 
 let cfg, info, aim;
 let st = { count: 0, game: null, heroes: [], installed: null, clashes: [], busy: null, same: false, empty: true, hidden: false };
-let page = 'Home', shown = null, slot = null, note = null, seen = false, preset = '', panel = 'Deadlock folder';
+let page = 'Home', shown = null, slot = null, note = null, preset = '', panel = 'Deadlock folder';
 // The crosshair's last visible outline strength, for when a hidden part comes back.
 let edge = 0.8;
 // The colour field's position for each picker. Greys and black would lose it otherwise.
@@ -226,12 +226,15 @@ ${has ? `<div class="more">${pct('Volume', `volume-${k}`, h.volume, 200)}${slide
       'Other mods': () => box('Other mods', 'Whether another mod changes the same files as your look.', `${!st.installed ? '<p>Checked after you apply.</p>' : !st.clashes.length ? '<p>No other pack changes the same files.</p>' : st.clashes.map(c => `<p class="${c.wins ? 'warn' : ''}">${esc(packName(c.pack))} also changes ${files(c.files)}${c.heroes ? ` (${c.heroes} for heroes)` : ''}. ${c.wins ? 'It loads first, so its version shows.' : 'Aimlock loads first, so your look shows.'}</p>`).join('') + (st.clashes.some(c => c.wins) ? '<p>To see your look instead, move it above the other mod in Mods library, or turn that mod off.</p>' : '') + (st.clashes.some(c => c.wins && c.heroes) ? '<p>If heroes show the wrong colours, turn off hero skins and any option that removes cloth, like the one in CompLock.</p>' : '') + '<div class="btns"><button class="btn" data-do="go" data-v="Mods library">Open Mods library</button></div>'}`),
       'Window colours': () => box('Window colours', 'These only change Aimlock’s window, not Deadlock.', `<div class="chips below">${THEMES.map(t => `<button class="chip" data-do="theme" data-v="${t}" data-theme="${t}" aria-pressed="${document.documentElement.dataset.theme === t}"><i></i>${t}</button>`).join('')}</div>`),
       'Sensitive pictures': () => box('Sensitive pictures', 'Some authors mark their mod’s pictures as sensitive, often for nudity. Turning this on shows them in the Store, Hero skins and Mods library, and gets the missing ones from GameBanana.', bareSwitch()),
-      About: () => box(`Aimlock ${info.version}`, 'Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.', '<p>This window’s layout follows Deadlock Mod Manager. None of its code or artwork is used here.</p>')
-        + box('Going online', 'Home shows featured and popular mods from GameBanana. Apart from that, Aimlock only goes online when you ask it to.', `${toggle('Show popular mods on Home', 'popular', popular())}<p>The Store, Hero skins and a mod’s own page ask GameBanana. So do checking for updates, getting missing pictures or names, bringing mods over and switching on sensitive pictures. Stats and the hero portraits come from deadlock-api.com.</p>`),
+      About: () => box(`Aimlock ${info.version}`, 'Not affiliated with Valve. Valve doesn’t officially support Deadlock mods, so use them at your own risk.', '<p>This window’s layout follows Deadlock Mod Manager. None of its code or artwork is used here.</p>' + releaseBox())
+        + box('Going online', 'Home shows featured and popular mods from GameBanana. Apart from that, Aimlock only goes online when you ask it to.', `${toggle('Show popular mods on Home', 'popular', popular())}<p>The Store, Hero skins and a mod’s own page ask GameBanana. So do checking for updates, getting missing pictures or names, downloading mods, bringing them over and switching on sensitive pictures. Stats and the hero portraits come from deadlock-api.com. The button above asks GitHub.</p>`),
     };
     return `${head('Settings', '')}<div class="panels"><div class="subnav" role="group" aria-label="Settings">${PANELS.map(([h, l]) => `<h2>${h}</h2>${l.map(([n, i]) => `<button data-do="panel" data-v="${n}" aria-pressed="${n === panel}">${icon(i)}${n}</button>`).join('')}`).join('')}</div><div>${body[panel]()}</div></div>`;
   },
 };
+// What GitHub said about the newest Aimlock. Nobody asks until the user presses the button.
+let latest = null;
+const releaseBox = () => `<div class="btns"><button class="btn" data-do="newest" ${latest?.asking ? 'disabled' : ''}>${icon('Again')}Check for a new Aimlock</button>${latest?.out ? '<button class="btn main" data-do="release">Open the download page</button>' : ''}</div><p role="status" class="${latest?.tone || ''}">${esc(latest?.text || '')}</p>`;
 const pad = n => String(n).padStart(2, '0'), files = n => n === 1 ? '1 file' : `${n} files`;
 
 // ---- Drawing ----
@@ -291,10 +294,10 @@ function paint() {
 // Aimlock's own drawing for the side menu: a splash of paint with a sight on it.
 const ART = '<svg class="art" viewBox="0 0 200 128" aria-hidden="true"><path class="s" d="M94 12c20-7 27 15 42 13 18-3 26-20 41-6 14 14-10 27-5 41 5 15 24 18 17 32-8 14-29-1-40 9-10 9-6 24-26 23-16-1-13-20-27-27-14-6-32 13-44 1-11-13 12-22 11-37-2-16-27-23-17-37 11-13 25 6 38 2 7-3 4-12 10-14z"/><g class="s"><circle cx="30" cy="18" r="7"/><circle cx="14" cy="78" r="5"/><circle cx="188" cy="112" r="6"/><circle cx="60" cy="116" r="4"/><circle cx="192" cy="40" r="3.5"/></g><circle class="d" cx="104" cy="66" r="35"/><path class="c" d="M104 20v17M104 95v17M58 66h17M133 66h17"/><circle class="c" cx="104" cy="66" r="35"/><path class="p" d="M104 42c11 15 17 22 17 31a17 17 0 0 1-34 0c0-9 6-16 17-31z"/><path class="c" d="M95 74a9 9 0 0 0 9 9"/></svg>';
 function shell() {
-  const here = page === 'Mod' ? shop.from : page, on = lib?.mods.filter(isOn).length, idle = st.game && !st.busy, slim = localStorage.slim === '1';
+  const here = page === 'Mod' ? shop.from : page, due = loads.filter(pending).length, on = lib?.mods.filter(isOn).length, idle = st.game && !st.busy, slim = localStorage.slim === '1';
   document.body.classList.toggle('slim', slim);
   put($('#nav'), `<div class="brand"><img src="icon.png" alt=""><div><b>Aimlock</b><small>v${info.version} by Vanzal</small></div></div>
-<div class="pages">${PAGES.map(([h, l]) => `<h2>${h}</h2>${l.map(n => `<button data-do="go" data-v="${n}" title="${slim ? n : ''}" ${here === n ? 'aria-current="page"' : ''}>${icon(n)}<span>${n}</span>${n === 'Comp mode' && cfg.comp !== 'Off' ? `<em>${cfg.comp}</em>` : n === 'Mods library' && lib ? `<em title="Mods that are on">${on}</em>` : ''}</button>`).join('')}`).join('')}</div>${ART}
+<div class="pages">${PAGES.map(([h, l]) => `<h2>${h}</h2>${l.map(n => `<button data-do="go" data-v="${n}" title="${slim ? n : ''}" ${here === n ? 'aria-current="page"' : ''}>${icon(n)}<span>${n}</span>${n === 'Comp mode' && cfg.comp !== 'Off' ? `<em>${cfg.comp}</em>` : n === 'Downloads' && due ? `<em title="Downloads left">${due}</em>` : n === 'Mods library' && lib ? `<em title="Mods that are on">${on}</em>` : ''}</button>`).join('')}`).join('')}</div>${ART}
 <button class="fold" data-do="fold" title="${slim ? 'Widen menu' : ''}" aria-expanded="${!slim}">${icon('Fold')}<span>Collapse menu</span></button>`);
   const now = lib && JSON.stringify(lib.list.filter(m => isOn(m) && !m.owner).map(m => m.id)), at = lib ? lib.profiles.findIndex(p => JSON.stringify(p.on) === now) : -1;
   put($('#left'), withIcon('People', `<select data-in="setup" aria-label="Profile" title="Profile" ${lib && idle ? '' : 'disabled'}>${at < 0 ? `<option value="" selected>${lib?.profiles.length ? 'Unsaved setup' : 'No profile'}</option>` : ''}${(lib?.profiles || []).map((p, i) => `<option value="${i}" ${i === at ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="all">Manage profiles…</option></select>`)
@@ -304,14 +307,13 @@ function shell() {
     + `<button class="btn" data-do="plain" ${idle ? '' : 'disabled'}>${icon('Play')}Start without mods</button><button class="btn main" data-do="deadlock" ${idle ? '' : 'disabled'}>${icon('Play')}Start Deadlock${on ? ` <small>${on === 1 ? '1 mod' : `${on} mods`}</small>` : ''}</button>`);
   const wins = winners(st.clashes.filter(c => c.wins)), m = $('#msg');
   const shut = `<button class="shut" data-do="shut" aria-label="Close message">${icon('shut')}</button>`;
-  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${esc(listed(wins))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
   const html = st.busy ? `<p>${esc(st.busy[1])}</p><progress max="1" value="${st.busy[0]}" aria-label="Progress"></progress>`
-    : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && !(page === 'Settings' && panel === 'Deadlock folder') ? '<button class="btn" data-do="panel" data-v="Deadlock folder">Choose folder</button>' : ''}${shut}` : lost;
+    : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && !(page === 'Settings' && panel === 'Deadlock folder') ? '<button class="btn" data-do="panel" data-v="Deadlock folder">Choose folder</button>' : ''}${shut}` : '';
   const was = m.hidden;
   m.hidden = !html; put(m, html);
   const mark = (c, t) => `<span class="${c}"><i></i>${t}</span>`;
   put($('#foot'), '<span>Status:</span>' + mark(st.game ? '' : 'w', !st.game ? 'Deadlock not found' : st.heroes.length ? `Deadlock found, ${st.heroes.length} heroes` : 'Deadlock found') + mark(st.installed ? '' : 'n', st.installed ? `Installed as ${st.installed.slice(0, 5)}` : 'Not installed')
-    + (wins.length ? `<button class="w" data-do="go" data-v="Mods library"><i></i>${wins.length === 1 ? '1 mod covers' : `${wins.length} mods cover`} your look</button>` : '') + `<span class="sp"></span><button data-do="updates" title="Asks GameBanana for newer versions of your mods" ${idle && lib?.list.some(m => m.from) ? '' : 'disabled'}>${icon('Again')}Check for mod updates</button>`);
+    + (wins.length ? `<button class="w" data-do="go" data-v="Mods library" title="${esc(`These load first and replace part of it:\n${wins.join('\n')}`)}"><i></i>${wins.length === 1 ? '1 mod covers' : `${wins.length} mods cover`} your look</button>` : '') + `<span class="sp"></span><button data-do="updates" title="Asks GameBanana for newer versions of your mods" ${idle && lib?.list.some(m => m.from) ? '' : 'disabled'}>${icon('Again')}Check for mod updates</button>`);
   if (was !== m.hidden) paint();
 }
 function render() {
@@ -323,13 +325,31 @@ function render() {
   // On a small window the menu scrolls, so the page that's open has to come into view.
   if (shown !== page) { shown = page; $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest' }); }
 }
-function go(p) { page = p; render(); enter[p]?.(true); }
+// Back and forward work like a browser's. Each place keeps how far down it was, with the Store's list and the open mod as they were.
+const past = [], ahead = [];
+function spot() {
+  // A search still waiting to start runs when the user comes back.
+  if (typing) { typing = clearTimeout(typing); shop.list = null; }
+  return { page, y: $('#main').scrollTop, shop: { ...shop } };
+}
+function leave() { past.push(spot()); ahead.length = 0; }
+function travel(from, to) {
+  if (!from.length) return;
+  to.push(spot());
+  const s = from.pop();
+  // An answer still on its way belongs to the list that was just left.
+  asked++; doomed = ''; page = s.page;
+  Object.assign(shop, s.shop, { busy: false });
+  render(); $('#main').scrollTop = s.y;
+  enter[page]?.();
+}
+function go(p) { if (p !== page) leave(); page = p; render(); enter[p]?.(true); }
 
 // ---- Input ----
 const act = {
   ...modActs, go, minimise: () => invoke('minimise'), maximise: () => invoke('maximise'), close: async () => { await send(); invoke('close'); },
-  shut: () => { if (note) note = null; else seen = true; shell(); },
-  apply: async () => { note = null; seen = false; await send(); await invoke('apply'); }, deadlock: () => invoke('start_deadlock', { plain: false }),
+  shut: () => { note = null; shell(); },
+  apply: async () => { note = null; await send(); await invoke('apply'); }, deadlock: () => invoke('start_deadlock', { plain: false }),
   hero: v => { slot = v || null; go('Heroes'); }, swatch: (v, d) => setColour(d.k, parseHex(v)), random: () => setColour('hero', toRgb([Math.random() * 360, 0.75 + Math.random() * 0.25, 1])),
   recolour: () => { cfg.recolour = !cfg.recolour; changed(); },
   preset: v => setColour('hero', cfg.presets[v][1]), unsave: v => { cfg.presets.splice(v, 1); changed(); },
@@ -341,6 +361,14 @@ const act = {
   choose: async v => { const p = await invoke('choose_sound'); if (p) { cfg[v].path = p; changed(); } }, listen: async v => { if (note) { note = null; shell(); } await invoke('play', { hit: cfg[v] }); },
   clear: v => { cfg[v].path = ''; changed(); }, trim: v => { cfg[v].trim = !cfg[v].trim; changed(); },
   saveas: async () => { await send(); await invoke('save_as'); }, remove: () => invoke('remove'), choosegame: () => invoke('choose_game'), findgame: () => invoke('find_game'), addons: () => invoke('open_addons'),
+  newest: async () => {
+    latest = { asking: true, text: 'Asking GitHub…' }; render();
+    try {
+      const r = await invoke('newest');
+      latest = !r ? { text: 'No version of Aimlock is public yet, so there’s nothing newer to get.' } : r[1] ? { out: true, text: `Aimlock ${r[0]} is out. Close this window before you run its setup. Your settings and mods stay.` } : { tone: 'ok', text: 'You have the newest Aimlock.' };
+    } catch (e) { latest = { tone: 'warn', text: String(e) }; }
+    render();
+  }, release: () => invoke('open_release'),
   theme: t => { dye(localStorage.theme = t); render(); }, panel: v => { panel = v; go('Settings'); },
   fold: () => { localStorage.slim = localStorage.slim === '1' ? '0' : '1'; shell(); paint(); },
 };
@@ -365,6 +393,9 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('focusout', e => { if (e.target.dataset?.in === 'hex') e.target.value = hex(colourOf(e.target.dataset.k)); });
 document.addEventListener('keydown', e => {
+  if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); return $('dialog[open]') ? null : $('#main .find input')?.select(); }
+  if (e.key === 'Escape' && haul) return dropHaul();
+  if (e.key === 'Escape' && batch && !$('dialog[open]')) return act.batch();
   if (e.key === 'Enter' && e.target.id === 'preset') return act.save();
   if (e.key === 'Enter' && e.target.id === 'profile') return act.keep();
   if (e.key === 'Enter' && e.target.dataset?.name) return e.target.blur();
@@ -374,6 +405,16 @@ document.addEventListener('keydown', e => {
   const h = place(f), by = e.shiftKey ? 0.1 : 0.02, move = (v, d) => Math.max(0, Math.min(1, v + d * by));
   hsv[f] = [h[0], move(h[1], step[0]), move(h[2], step[1])];
   setColour(f, toRgb(hsv[f]));
+});
+// The side buttons of the mouse. An enlarged picture or an open match closes first, and other menus have to be closed by hand.
+document.addEventListener('mouseup', e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  const back = e.button === 3, match = back && $('[data-do=stats-back]');
+  if (back && $('#zoom').open) return act.shrink();
+  if (!cfg || $('dialog[open]')) return;
+  if (match) return match.click();
+  if (back) travel(past, ahead); else travel(ahead, past);
 });
 function drag(e) {
   const f = e.target.closest?.('.field');
@@ -403,6 +444,7 @@ addEventListener('resize', () => { if (cfg) paint(); });
   });
   await listen('tauri://drag-drop', ({ payload }) => { if (!payload.paths.length) return; if (!st.game) return say('Choose the Deadlock folder first.', 'warn'); go('Mods library'); mods({ Add: payload.paths }); });
   await listen('note', ({ payload }) => { note = payload; if (cfg) shell(); });
+  await listen('arrived', arrived);
   info = await invoke('start');
   ({ cfg, note } = info);
   if (!st.game && note) page = 'Settings';

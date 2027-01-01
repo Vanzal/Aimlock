@@ -143,6 +143,22 @@ pub fn running() -> bool {
     windows_tool("tasklist.exe").args(["/NH", "/FO", "CSV", "/FI", "IMAGENAME eq deadlock.exe"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("\"deadlock.exe\""))
 }
 
+/// Puts a file in the Recycle Bin. Windows asks first when it's too big for the bin or the drive has none.
+#[cfg(windows)]
+pub(crate) fn recycle(p: &Path) -> Res<()> {
+    use {std::os::windows::ffi::OsStrExt, windows_sys::Win32::UI::Shell::*};
+    // Only a full path goes to the bin. Any other is deleted for good.
+    let from: Vec<u16> = std::path::absolute(p).map_err(|e| e.to_string())?.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut o: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    (o.wFunc, o.pFrom, o.fFlags) = (FO_DELETE, from.as_ptr(), (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT | FOF_NOERRORUI) as u16);
+    let e = unsafe { SHFileOperationW(&mut o) };
+    if o.fAnyOperationsAborted != 0 { return Err("it was cancelled.".into()); }
+    if e != 0 || p.exists() { return Err(format!("Windows couldn't move it to the Recycle Bin (error {e}).")); }
+    Ok(())
+}
+#[cfg(not(windows))]
+pub(crate) fn recycle(p: &Path) -> Res<()> { fs::remove_file(p).map_err(|e| e.to_string()) }
+
 #[cfg(windows)]
 pub fn launch(uri: &str) {
     let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
