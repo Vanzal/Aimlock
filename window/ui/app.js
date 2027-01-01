@@ -276,9 +276,9 @@ function shell() {
   a.disabled = !st.game || !!st.busy || st.same || st.empty;
   a.title = st.game && st.empty ? 'Change something first.' : '';
   $('#play').disabled = !st.game || !!st.busy;
-  const wins = st.clashes.filter(c => c.wins), m = $('#msg');
+  const wins = winners(st.clashes.filter(c => c.wins)), m = $('#msg');
   const shut = `<button class="shut" data-do="shut" aria-label="Close message">${icon('shut')}</button>`;
-  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${esc(listed(wins.map(c => `${packName(c.pack)} (${files(c.files)})`)))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
+  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${esc(listed(wins))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
   const html = st.busy ? `<p>${esc(st.busy[1])}</p><progress max="1" value="${st.busy[0]}" aria-label="Progress"></progress>`
     : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && page !== 'Pack and game folder' ? '<button class="btn" data-do="go" data-v="Pack and game folder">Choose folder</button>' : ''}${shut}` : lost;
   const was = m.hidden;
@@ -292,7 +292,7 @@ function render() {
   if (!cfg) return;
   const main = $('#main'), html = view[page]();
   if (shown === page) put(main, html); else { main.innerHTML = html; main.scrollTop = 0; shown = page; }
-  shell(); paint();
+  shell(); paint(); sheet();
 }
 function go(p) { page = p; render(); enter[p]?.(true); }
 

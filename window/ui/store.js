@@ -54,23 +54,24 @@ async function open(id, sound, old = '') {
   shop.mod = { id, sound, ...m }; render();
 }
 async function install(id, file, sound, old) {
+  const was = old && lib?.list.find(m => m.id === old)?.set;
   await mods({ Download: { id, file, sound, replace: old || null, bare } });
   const got = lib?.list.filter(m => isOn(m) && m.from?.file === file && m.from.sound === sound) || [];
-  if (lib?.list.some(m => m.from?.file === file)) delete fresh[old];
+  if (lib?.list.some(m => m.from?.file === file)) delete fresh[was];
   // A new skin is put on, or the player's own colours would cover it. Other parts of the same mod stay on with it.
   const heroes = st.heroes.map(h => h[0]).filter(h => skins(h).some(m => got.includes(m)));
   if (!old && heroes.length) {
-    const done = note, parts = heroes.flatMap(skins).filter(m => isOn(m) && m.from?.id === id && m.from.sound === sound);
+    const done = note, parts = lib.list.filter(m => isOn(m) && m.from?.id === id && m.from.sound === sound);
     await wear(heroes, [...new Set([...got, ...parts].map(m => m.id))]);
     note ??= done;
   }
-  else tell(got);
+  else if (got.length) tell(lib.mods.filter(m => m.id === got[0].set));
   render();
 }
 // Says so when something that was just turned on doesn't fully show.
 function tell(l) {
   const m = l.find(m => m.loses.length), n = m?.loses.length;
-  if (m) say(`${m.name} is on, but ${n === 1 ? `${lib.list.find(x => x.id === m.loses[0][0]).name} replaces` : `${n} other mods replace`} part of it. Move it up in Mods library if it should win.`, 'warn');
+  if (m) say(`${m.name} is on, but ${n === 1 ? `${modOf(m.loses[0][0]).name} replaces` : `${n} other mods replace`} part of it. Move it up in Mods library if it should win.`, 'warn');
 }
 async function updates() {
   const have = lib.list.filter(m => !m.owner && m.from);
@@ -87,14 +88,14 @@ async function updates() {
       for (const x of r) {
         const now = (x._aFiles || []).filter(f => !f._bIsArchived && OPENS.test(f._sFile));
         // With several files, only the user knows which one they use.
-        for (const m of have) if (m.from.id === x._idRow && m.from.sound === sound && now.some(f => f._tsDateAdded > m.from.date)) fresh[m.id] = now.length === 1 ? now[0]._idRow : 0;
+        for (const m of have) if (m.from.id === x._idRow && m.from.sound === sound && now.some(f => f._tsDateAdded > m.from.date)) fresh[m.set] = now.length === 1 ? now[0]._idRow : 0;
       }
       ids = ids.slice(50);
     }
   }
   if (lib.list.some(m => m.from && !m.picture)) await mods({ Pictures: bare });
   const n = Object.keys(fresh).length;
-  say(n ? `${n === 1 ? '1 pack has' : `${n} packs have`} an update.` : 'Your mods are up to date.', n ? 'plain' : 'ok');
+  say(n ? `${n === 1 ? '1 mod has' : `${n} mods have`} an update.` : 'Your mods are up to date.', n ? 'plain' : 'ok');
   render();
 }
 
@@ -117,16 +118,19 @@ async function getPortraits() {
 }
 // Skins cover the player's own colours on purpose, so that needs no warning.
 const wear = (heroes, picks) => { seen = true; return mods({ Arrange: dress(heroes, picks) }); };
-// The mods to have on when these heroes wear these skins. Skins go first, so nothing covers them. The others only make room, and locked packs keep their numbers.
+// A mod's packs that belong to a hero's skin. Its sounds and shared files may not name any hero.
+const partsFor = (set, h) => lib.list.filter(m => m.set === set && m.heroes.length < 4 && (m.heroes.includes(h) || !m.heroes.length));
+// What a hero puts on from a mod: the options picked for them, with the biggest if none of those is a skin.
+function outfit(set, h) {
+  const own = skins(h).filter(m => m.set === set), l = partsFor(set, h).filter(m => m.pick);
+  return stack(own.some(m => m.pick) ? l : [...l, stack(own).at(-1)]).map(m => m.id);
+}
+// The mods to have on when these heroes wear these skins. Skins go first, so nothing covers them, and the others only make room.
 function dress(heroes, picks) {
-  const on = lib.list.filter(isOn), off = new Set([...picks, ...heroes.flatMap(skins).map(m => m.id)]), out = on.filter(m => m.owner).map(m => [m.slot, m.id]), taken = new Set(out.map(x => x[0]));
-  let n = 0;
-  for (const m of [...picks.map(id => ({ id, slot: 0 })), ...on.filter(m => !m.owner && !off.has(m.id))]) {
-    n = Math.max(n + 1, m.slot);
-    while (taken.has(n)) n++;
-    out.push([n, m.id]);
-  }
-  return out.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const on = lib.list.filter(m => isOn(m) && !m.owner && !picks.includes(m.id)), off = new Set(heroes.flatMap(h => skins(h).flatMap(m => partsFor(m.set, h))));
+  // Files without a hero stay while another hero still wears something from the same mod.
+  const stays = m => !off.has(m) || !m.heroes.length && on.some(x => x.set === m.set && x.heroes.length && !off.has(x));
+  return inOrder([...picks.map(id => ({ id, slot: 0 })), ...on.filter(stays)]);
 }
 async function loadTags() { tags ||= (await gb(`Mod/Categories?_idCategoryRow=${SKINS}&_sSort=a_to_z&_bShowEmpty=true`)).map(c => [String(c._idRow), c._sName]); }
 async function hang() {
@@ -168,7 +172,7 @@ function modPage(m) {
   return `${back}<h1>${esc(m._sName)}</h1><p class="sub">By ${esc(m._aSubmitter?._sName || 'unknown')} · ${num(m._nLikeCount)} likes · ${num(m._nDownloadCount)} downloads · updated ${day(m._tsDateUpdated || m._tsDateAdded)}</p>
 ${hide && shots.length ? '<div class="box"><p>The author marked this mod’s pictures as sensitive.</p><div class="btns"><button class="btn" data-do="bare">Show sensitive pictures</button></div></div>' : shots.length ? `<div class="shots">${shots.map(i => `<img src="${esc(picture(i, '_sFile530'))}" alt="" loading="lazy">`).join('')}</div>` : ''}
 ${song ? `<audio controls preload="none" src="${esc(song)}"></audio>` : ''}
-<div class="box"><h3>Files</h3>${old ? `<p>You have ${esc(old.name)}. “Use instead” swaps it for the file you pick.</p>` : all.length > 1 ? '<p>Often these are versions of the same mod, so read what each one is for.</p>' : ''}${all.map(row).join('') || '<p>There’s nothing to download.</p>'}${st.game ? '' : '<p class="warn">Deadlock has to be found before you can install mods.</p>'}</div>
+<div class="box"><h3>Files</h3>${old ? `<p>You have ${esc(old.title)}. “Use instead” swaps it for the file you pick.</p>` : all.length > 1 ? '<p>Often these are versions of the same mod, so read what each one is for.</p>' : ''}${all.map(row).join('') || '<p>There’s nothing to download.</p>'}${st.game ? '' : '<p class="warn">Deadlock has to be found before you can install mods.</p>'}</div>
 ${text ? `<div class="box"><h3>About this mod</h3><p class="long">${esc(text)}</p></div>` : ''}`;
 }
 Object.assign(modPages, {
@@ -182,13 +186,13 @@ ${shop.error ? failedBox(shop.error, 'retry') : !shop.list ? '<p class="sub">Ask
 ${shop.list && (narrow || shop.sort) && pages > 1 ? `<div class="row pages"><button class="btn" data-do="turn" data-v="-1" ${shop.page > 1 ? '' : 'disabled'}>Previous</button><span class="quiet">Page ${shop.page} of ${pages}</span><button class="btn" data-do="turn" data-v="1" ${shop.page < pages ? '' : 'disabled'}>Next</button></div>` : ''}`;
   },
   'Hero skins'() {
-    const own = skins(wearer), on = own.some(isOn), busy = st.busy ? 'disabled' : '', any = st.heroes.some(([h]) => skins(h).some(m => !m.owner));
+    const own = skins(wearer), racks = (lib?.mods || []).filter(m => m.parts.some(p => own.includes(p))), worn = m => m.parts.some(p => own.includes(p) && isOn(p)), on = own.some(isOn), busy = st.busy ? 'disabled' : '', any = st.heroes.some(([h]) => skins(h).some(m => !m.owner));
     const top = `<div class="row"><h1>Hero skins</h1><span class="sp"></span><button class="btn" data-do="shuffle" ${any && !st.busy ? '' : 'disabled'}>Shuffle all heroes</button></div>`;
     if (!st.heroes.length) return `${top}<p class="sub">Heroes appear here once Deadlock is found.</p>`;
     return `${top}<p class="sub">Pick a hero, then the skin to wear. Only you see it, and it covers your own colours on that hero. Close Deadlock before you change anything.</p>
 <div class="chips tight">${st.heroes.map(([id, n]) => { const w = skins(id).filter(isOn).length; return `<button class="chip" data-do="wearer" data-v="${esc(id)}" aria-pressed="${id === wearer}">${portraits ? `<img class="face" ${portraits[id] ? `src="${esc(portraits[id])}"` : ''} alt="">` : ''}${esc(n)}${w ? '<i class="dot" title="Wears a skin"></i>' : ''}</button>`; }).join('')}</div>
-<div class="row above"><h3>${esc(heroName(wearer))} in your library</h3></div>
-${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${own.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${isOn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || bare && m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : isOn(m) ? 'Wearing' : size(m.size)}</span></div></button>`).join('')}</div>`}
+<div class="row above"><h3>${esc(heroName(wearer))} in your library</h3><span class="sp"></span>${racks.filter(worn).map(options).join('')}</div>
+${!lib ? '<p class="sub">Looking at your mods…</p>' : `<div class="cards shop"><button class="card" data-do="wear" data-v="" aria-pressed="${!on}" ${busy}><span class="pic none">${icon('Heroes')}</span><div><b>Default</b><span>The game’s own look</span></div></button>${racks.map(m => `<button class="card" data-do="wear" data-v="${esc(m.id)}" aria-pressed="${worn(m)}" ${m.owner ? 'disabled' : busy}>${pic(face(m) || bare && m.from?.image)}<div><b title="${esc(m.name)}">${esc(m.name)}</b><span>${m.owner ? esc(m.owner) : [worn(m) ? 'Wearing' : size(m.size), m.parts.length > 1 && `${m.parts.length} options`].filter(Boolean).join(' · ')}</span></div></button>`).join('')}</div>`}
 <div class="row"><h3>More for ${esc(heroName(wearer))}</h3><button class="btn" data-do="more">See all in the Store</button></div>
 ${rack.error ? failedBox(rack.error, 'rehang') : !rack.list ? '<p class="sub">Asking GameBanana…</p>' : rack.list.length ? goods(rack.list) : '<p class="sub">Nobody has made one yet.</p>'}`;
   },
@@ -206,11 +210,11 @@ Object.assign(modActs, {
   shopback: () => { shop.mod = null; page = shop.from; render(); $('#main').scrollTop = shop.y; if (page === 'Store' && !shop.list) return find(); },
   get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => find(shop.page), turn: v => find(shop.page + +v), rehang: hang,
   bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
-  updates, update: id => { const f = lib.list.find(m => m.id === id).from; return fresh[id] ? install(f.id, fresh[id], f.sound, id) : open(f.id, f.sound, id); },
+  updates, update: id => { const { from: f, parts: [m] } = modOf(id); return fresh[id] ? install(f.id, fresh[id], f.sound, m.id) : open(f.id, f.sound, m.id); },
   wearer: v => { wearer = v; return hang(); }, more: () => { shop.cat = tagOf(wearer) || SKINS; shop.q = tagOf(wearer) ? '' : heroName(wearer); shop.sort = ''; shop.list = null; go('Store'); },
-  wear: v => wear([wearer], v ? [v] : []),
+  wear: v => wear([wearer], v ? outfit(v, wearer) : []),
   shuffle: () => {
     const own = st.heroes.map(([h]) => [h, skins(h).filter(m => !m.owner)]).filter(x => x[1].length);
-    return wear(own.map(x => x[0]), [...new Set(own.map(([, s]) => s[Math.floor(Math.random() * s.length)].id))]);
+    return wear(own.map(x => x[0]), [...new Set(own.flatMap(([h, s]) => { const sets = [...new Set(s.map(m => m.set))]; return outfit(sets[Math.floor(Math.random() * sets.length)], h); }))]);
   },
 });

@@ -220,19 +220,19 @@ fn mods_turn_on_off_and_change_order() {
     assert!(first[1].loses.is_empty()); // Both have a label file, which isn't a clash.
     if !cfg!(windows) { return; }
     let ids = mods::add(&d, &zip, "Mod", None, None).unwrap();
-    assert_eq!(on().into_iter().map(|x| x.0).collect::<Vec<_>>(), [3, 5, 6, 7]);
-    assert_eq!(list().iter().filter(|i| i.slot.is_none()).map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Mod (b)"]);
+    assert_eq!(on().into_iter().map(|x| x.0).collect::<Vec<_>>(), [3, 5, 6]);
+    assert_eq!(list().iter().filter(|i| i.slot.is_none()).map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Mod (b)", "Mod (c)"]);
     assert_eq!(list().iter().find(|i| i.id == ids[0]).unwrap().loses, [(first[0].id.clone(), 1)]);
     // Moving one to the front leaves CompLock's pack alone.
     let by = |n: &str| list().into_iter().find(|i| i.name == n).unwrap().id;
     let want = [by("Mod (a)"), by("pak03"), by("hud"), by("Mod (c)")];
     mods::arrange(&d, &want).unwrap();
-    assert_eq!(on(), [(1, "Mod (a)".to_string()), (3, "pak03".into()), (5, "hud".into()), (7, "Mod (c)".into())]);
+    assert_eq!(on(), [(1, "Mod (a)".to_string()), (3, "pak03".into()), (5, "hud".into()), (6, "Mod (c)".into())]);
     // CompLock's pack can't be moved or deleted, even if it's asked for.
     mods::profile(&d, "All", true).unwrap();
     mods::arrange(&d, &[]).unwrap();
     assert_eq!(on(), [(5, "hud".to_string())]);
-    assert!(mods::delete(&d, &want[2]).is_err());
+    assert!(mods::delete(&d, &want[2..3]).is_err());
     assert_eq!(list().len(), 5);
     let (_, p) = mods::scan(&d, &[]).unwrap();
     mods::arrange(&d, &p[0].on).unwrap();
@@ -256,16 +256,16 @@ fn mods_turn_on_off_and_change_order() {
     let before = on();
     mods::add(&d, &new.join("a2_dir.vpk"), "Mod 2", None, None).unwrap();
     assert_eq!(on(), before);
-    mods::delete(&d, &id[0]).unwrap();
+    mods::delete(&d, &id).unwrap();
     assert!(!on().iter().any(|m| m.1 == "Mod 2") && list().len() == 4);
-    for i in list().into_iter().filter(|i| i.name.starts_with("Mod (")) { mods::delete(&d, &i.id).unwrap(); }
+    mods::delete(&d, &list().into_iter().filter(|i| i.name.starts_with("Mod (")).map(|i| i.id).collect::<Vec<_>>()).unwrap();
     // An update to a download with several packs replaces them all, and the version that was on stays on. A rename survives adding the same file again.
     let from = |file| Some(mods::From { id: 7, file, ..Default::default() });
     let ids = mods::add(&d, &zip, "Set", from(1), None).unwrap();
     let id = |n: &str| list().into_iter().find(|i| i.name == n).unwrap().id;
-    mods::rename(&d, &ids[2], "Mine").unwrap();
+    mods::rename(&d, &ids, "Mine").unwrap();
     mods::add(&d, &zip, "Set", from(1), None).unwrap();
-    let (b, c) = (id("Set (b)"), id("Mine"));
+    let (b, c) = (id("Mine (b)"), id("Mine (c)"));
     mods::arrange(&d, &[b.clone(), id("hud"), c.clone()]).unwrap();
     mods::profile(&d, "Set", true).unwrap();
     for (n, f, v) in [("a", "sounds/a.vsnd_c", 13), ("b", "sounds/a.vsnd_c", 14), ("c", "panorama/c.vxml_c", 15)] { pack(&new.join(format!("{n}_dir.vpk")), &[f], v); }
@@ -288,11 +288,78 @@ fn mods_turn_on_off_and_change_order() {
     assert!(list().iter().filter(|i| i.from == from(2)).all(|i| i.picture.as_deref() == Some("mod-7-covered")));
     assert_eq!(mods::picture(&d, "mod-7-covered").unwrap(), b"covered");
     for n in ["", "mod-8", "../library.json", "..\\library.json", "C:mod-7"] { assert!(mods::picture(&d, n).is_none(), "{n}"); }
-    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file(), "{left}"); mods::delete(&d, i).unwrap(); }
+    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file(), "{left}"); mods::delete(&d, &[i.clone()]).unwrap(); }
     assert!(!shots.join("mod-7").exists() && !shots.join("mod-7-covered").exists());
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
     assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
     assert!(!d.join("aimlock/unpacking").exists());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// One download can hold a skin and extras that go on top of it. They're one mod with options, not a mod each.
+#[test]
+fn a_download_with_options_is_one_mod() {
+    if !cfg!(windows) { return; }
+    let d = std::env::temp_dir().join("aimlock_options"); let _ = std::fs::remove_dir_all(&d);
+    let new = d.join("new"); std::fs::create_dir_all(d.join("addons")).unwrap();
+    let body: Vec<String> = (0..8).map(|n| format!("models/heroes/cat/{n}.vmat_c")).collect();
+    let pack = |dir: &str, n: u32, files: &[String], fill: u8| {
+        std::fs::create_dir_all(new.join(dir)).unwrap();
+        vpk::write(&new.join(dir).join(format!("pak{n}_dir.vpk")), &files.iter().map(|f| (f.clone(), vec![fill; 9])).collect()).unwrap();
+    };
+    let extra = |f: &str| [body[0].clone(), body[1].clone(), format!("models/heroes/cat/{f}.vmat_c")];
+    let zip = d.join("cat.zip");
+    let fill = |by: u8| {
+        pack("1 Hands - Gloves", 86, &extra("gloves"), by + 1);
+        pack("1 Hands - Paws (soft)", 85, &extra("paws"), by + 2);
+        pack("1 Sounds", 87, &["sounds/cat.vsnd_c".into()], by + 3);
+        pack("4 Base", 81, &body, by);
+        let _ = std::fs::remove_file(&zip);
+        assert!(std::process::Command::new("C:\\Windows\\System32\\tar.exe").args(["-a", "-cf"]).arg(&zip).arg("-C").arg(&d).arg("new").status().unwrap().success());
+    };
+    fill(10);
+    let list = || mods::scan(&d, &[]).unwrap().0;
+    let item = |part: &str| list().into_iter().find(|i| i.part == part).unwrap();
+    let on = || list().into_iter().filter(|i| i.slot.is_some()).map(|i| i.part).collect::<Vec<_>>();
+    let from = |file| Some(mods::From { id: 7, file, ..Default::default() });
+    let ids = |parts: &[&str]| parts.iter().map(|p| item(p).id).collect::<Vec<_>>();
+    mods::add(&d, &zip, "Cat", from(1), None).unwrap();
+    // Only the skin itself goes on. The player picks the extras, which are called what the author called their folders.
+    assert_eq!(on(), ["Base"]);
+    let mut names: Vec<_> = list().into_iter().map(|i| (i.title, i.part, i.name)).collect(); names.sort();
+    assert_eq!(names, ["Base", "Hands - Gloves", "Hands - Paws (soft)", "Sounds"].map(|p| ("Cat".to_string(), p.to_string(), format!("Cat ({p})"))));
+    assert!(list().iter().all(|i| !i.set.is_empty() && i.set == list()[0].set));
+    // Two that replace most of each other can't be on together. One that changes a bit of the skin goes on top of it.
+    let (base, gloves, paws, sounds) = (item("Base"), item("Hands - Gloves"), item("Hands - Paws (soft)"), item("Sounds"));
+    assert_eq!((&gloves.rivals, &paws.rivals), (&vec![paws.id.clone()], &vec![gloves.id.clone()]));
+    assert_eq!((&gloves.over, &paws.over), (&vec![base.id.clone()], &vec![base.id.clone()]));
+    assert!(base.rivals.is_empty() && base.over.is_empty() && sounds.rivals.is_empty() && sounds.over.is_empty());
+    // Turning the mod off keeps the picks.
+    mods::arrange(&d, &ids(&["Hands - Paws (soft)", "Base"])).unwrap();
+    mods::arrange(&d, &[]).unwrap();
+    let picks = || { let mut l: Vec<_> = list().into_iter().filter(|i| i.pick).map(|i| i.part).collect(); l.sort(); l };
+    assert_eq!(picks(), ["Base", "Hands - Paws (soft)"]);
+    // Adding it again, or updating it, keeps them too. Extras stay above the skin.
+    mods::add(&d, &zip, "Cat", from(1), None).unwrap();
+    assert_eq!(on(), ["Hands - Paws (soft)", "Base"]);
+    mods::rename(&d, &list().into_iter().map(|i| i.id).collect::<Vec<_>>(), "Kitty").unwrap();
+    fill(20);
+    mods::add(&d, &zip, "Cat", from(2), Some(&item("Base").id)).unwrap();
+    assert_eq!((on(), list().len()), (vec!["Hands - Paws (soft)".to_string(), "Base".into()], 4));
+    // Added from this PC it's one mod as well.
+    mods::delete(&d, &list().into_iter().map(|i| i.id).collect::<Vec<_>>()).unwrap();
+    assert!(list().is_empty());
+    mods::add(&d, &zip, "Cat", None, None).unwrap();
+    assert!(list().iter().all(|i| !i.set.is_empty() && i.set == list()[0].set));
+    // A list from before options had names of their own still works, and adding the mod again names them.
+    let lib = d.join("aimlock/library.json");
+    let old = list().into_iter().map(|i| format!(r#""{}":{{"name":"Cat (pak{})","from":{{"id":7,"file":2}}}}"#, i.id, match i.part.as_str() { "Base" => 81, "Sounds" => 87, "Hands - Gloves" => 86, _ => 85 })).collect::<Vec<_>>().join(",");
+    std::fs::write(&lib, format!(r#"{{"packs":{{{old}}}}}"#)).unwrap();
+    assert_eq!((item("pak81").title.as_str(), item("pak81").set == item("pak86").set), ("Cat", true));
+    mods::arrange(&d, &ids(&["pak86", "pak81"])).unwrap();
+    mods::add(&d, &zip, "Cat", from(2), None).unwrap();
+    assert_eq!(on(), ["Hands - Gloves", "Base"]);
+    assert!(list().iter().all(|i| i.title == "Cat"));
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -559,7 +626,7 @@ fn mods_of_deadlock_mod_manager_stay_its_own() {
     assert!(before.len() == 2 && before.iter().all(|o| o.1 == Some("Deadlock Mod Manager")));
     // Adding or renaming one doesn't take it over, whether it's on or off.
     for n in ["x", "y"] { assert!(mods::add(&d, &new.join(format!("{n}_dir.vpk")), "Mine", None, None).unwrap_err().contains("Bring over")); }
-    for (id, _) in &before { assert!(mods::rename(&d, id, "Mine").is_err()); }
+    for (id, _) in &before { assert!(mods::rename(&d, &[id.clone()], "Mine").is_err()); }
     assert_eq!(owners(), before);
     // Bringing them over does, and leaves its files alone.
     assert_eq!(mods::bring_over(&d).unwrap(), 2);

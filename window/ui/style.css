@@ -205,6 +205,20 @@ input[type=text].name:hover, input[type=text].name:focus { border-color: var(--l
 .modcard .btn { background: var(--raise); }
 .modcard .btn:hover:enabled { background: var(--line); }
 .modcard .btn:disabled { background: transparent; }
+.btn.options small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.words .btn.options { width: 100%; margin-top: 8px; justify-content: space-between; padding: 0 10px; }
+#options { width: 480px; max-height: calc(100% - 80px); box-sizing: border-box; padding: 20px; flex-direction: column; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#options[open] { display: flex; }
+#options::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+#options h3 { overflow-wrap: anywhere; }
+#options p { margin: 6px 0 0; color: var(--muted); text-wrap: pretty; }
+#options p.warn { color: var(--warn); }
+#options .list { margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; min-height: 60px; border: solid var(--line); border-width: 1px 0; }
+#options .tog { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 16px; width: 100%; padding: 9px 0; }
+#options .tog + .tog { border-top: 1px solid var(--line); }
+#options .tog span { min-width: 0; }
+#options .tog b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+#options .tog small { font-size: 13px; color: var(--muted); }
 .mod.lib { grid-template-columns: 36px 72px minmax(0, 1fr) auto; }
 .mod.lib .top { height: 45px; border-radius: 6px; }
 .box.rows { padding: 4px 16px; }

@@ -226,7 +226,7 @@ fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
 
 /// Something to do to the mods. `Add` without files asks for some.
 #[derive(Deserialize)]
-enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(String), Rename(String, String), Profile(String, bool), BringOver(bool), Pictures(bool) }
+enum Job { Arrange(Vec<String>), Add(Vec<PathBuf>), Download { id: u64, file: u64, sound: bool, replace: Option<String>, bare: bool }, Delete(Vec<String>), Rename(Vec<String>, String), Profile(String, bool), BringOver(bool), Pictures(bool) }
 #[derive(Serialize)]
 struct Mods { list: Vec<mods::Item>, profiles: Vec<mods::Profile> }
 fn begin(app: &AppHandle, words: &str) -> Res<()> {
@@ -272,8 +272,8 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
             Ok(if files.len() == 1 { format!("Added {}.", file_name(&files[0])) } else { format!("Added {} mods.", files.len()) })
         }
         Job::Download { id, file, sound, replace, bare } => mods::download(g, id, file, sound, replace.as_deref(), bare, &|f| progress(app, f, "Downloading")).map(|n| format!("{n} is installed.")),
-        Job::Delete(id) => mods::delete(g, &id).map(|_| "Mod deleted.".into()),
-        Job::Rename(id, name) => mods::rename(g, &id, &name).map(|_| String::new()),
+        Job::Delete(ids) => mods::delete(g, &ids).map(|_| "Mod deleted.".into()),
+        Job::Rename(ids, name) => mods::rename(g, &ids, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
         Job::BringOver(bare) => mods::bring_over(g).map(|n| {
             // Without them the mods seem to lose the pictures they had in the other program. They're wanted, not needed, so being offline is fine.

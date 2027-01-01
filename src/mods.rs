@@ -1,7 +1,7 @@
 //! The mods library: which packs are on, in what order, and where the ones that are off are kept.
 //!
 //! The files are the truth. A pack is on when it is `addons/pakNN_dir.vpk` and off when it is in `citadel/aimlock/`, and it is
-//! recognised by its contents. `library.json` only holds names, origins and profiles, so a crash or another manager can't make it wrong.
+//! recognised by its contents. `library.json` only holds names, origins, picked options and profiles, so a crash or another manager can't make it wrong.
 use crate::{pack::Hero, steam::{self, windows_tool}, vpk::{self, Res, Vpk}};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap, HashSet}, fs, path::{Path, PathBuf}, time::UNIX_EPOCH};
@@ -16,7 +16,15 @@ const DMM: &str = "Deadlock Mod Manager";
 pub struct From { pub id: u64, pub file: u64, pub sound: bool, pub date: u64, pub image: String }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Known { name: String, from: Option<From> }
+struct Known {
+    name: String, from: Option<From>,
+    /// What this pack is called inside a mod with several. Lists from before that have it in the name.
+    part: String,
+    /// Shared by the packs of an archive added from this PC. Downloads go by `from`.
+    set: String,
+    /// Whether this pack comes back when its mod is turned on again.
+    pick: bool,
+}
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile { pub name: String, pub on: Vec<String> }
@@ -27,6 +35,12 @@ struct Library { packs: BTreeMap<String, Known>, profiles: Vec<Profile> }
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
     pub id: String, pub name: String, pub from: Option<From>, pub size: u64,
+    /// The packs of one download are one mod with options: they share `set` and `title`, and `part` tells them apart.
+    pub set: String, pub title: String, pub part: String,
+    /// The options that go on with the mod.
+    pub pick: bool,
+    /// Options that replace most of each other, so only one makes sense at a time, and bigger ones this goes on top of.
+    pub rivals: Vec<String>, pub over: Vec<String>,
     /// What its picture is called, if one is saved.
     pub picture: Option<String>,
     /// The pack's number when it's on.
@@ -66,6 +80,34 @@ fn vpks(dir: &Path) -> Vec<PathBuf> {
 fn file_name(p: &Path) -> String { p.file_name().unwrap_or_default().to_string_lossy().into_owned() }
 fn stem(p: &Path) -> String { let n = file_name(p); n.strip_suffix(".vpk").map(|s| s.strip_suffix("_dir").unwrap_or(s).to_string()).unwrap_or(n) }
 
+/// The files the game reads from a pack. Ones outside any folder are labels written by mod tools.
+fn inside(v: &Vpk) -> impl Iterator<Item = &String> { v.names().filter(|n| n.contains('/')) }
+fn shared(a: &Vpk, b: &Vpk) -> usize { inside(a).filter(|n| b.has(n)).count() }
+/// Whether two packs are versions of the same thing. One that only changes a bit of the other is an extra for it.
+fn rival(a: &Vpk, b: &Vpk) -> bool { shared(a, b) * 2 > inside(a).count().max(inside(b).count()) }
+fn weight(v: &Vpk) -> u64 { inside(v).map(|n| v.len(n) as u64).sum() }
+/// The pack a mod can't do without: the biggest, or the first of its versions.
+fn main_of(all: &[&Vpk]) -> usize {
+    let big = (0..all.len()).rev().max_by_key(|i| weight(all[*i])).unwrap_or(0);
+    (0..big).find(|i| rival(all[*i], all[big])).unwrap_or(big)
+}
+/// "Mod (pak01)" without its last brackets, which can have more inside.
+fn cut(name: &str) -> &str {
+    let mut t = name;
+    while name.ends_with(')') && (t.len() == name.len() || t.matches('(').count() != t.matches(')').count()) { match t.rfind(" (") { Some(i) => t = &t[..i], None => return name } }
+    t
+}
+/// Names for the packs of an archive, after the folders they came in. Authors number those to sort them, and that says nothing here.
+fn labels(found: &[PathBuf], top: &Path) -> Vec<String> {
+    let mut dirs: Vec<Vec<String>> = found.iter().map(|p| p.parent().and_then(|d| d.strip_prefix(top).ok()).into_iter().flat_map(|d| d.iter()).map(|c| c.to_string_lossy().into_owned()).collect()).collect();
+    // Folders that all of them are in don't tell them apart.
+    while dirs[0].first().is_some_and(|f| dirs.iter().all(|d| d.first() == Some(f))) { for d in &mut dirs { d.remove(0); } }
+    while dirs[0].last().is_some_and(|f| dirs.iter().all(|d| d.last() == Some(f))) { for d in &mut dirs { d.pop(); } }
+    let plain = |s: &String| { let r = s.trim_start_matches(|c: char| c.is_ascii_digit()); let t = r.trim_start_matches([' ', '.', '-', '_', ')']); if r.len() == s.len() || t.len() == r.len() || t.is_empty() { s.clone() } else { t.to_string() } };
+    let names: Vec<String> = dirs.iter().map(|d| d.iter().map(plain).collect::<Vec<_>>().join(" - ")).collect();
+    names.iter().zip(found).map(|(n, p)| if n.is_empty() { stem(p) } else if names.iter().filter(|x| *x == n).count() > 1 { format!("{n} - {}", stem(p)) } else { n.clone() }).collect()
+}
+
 /// Files other mod programs say are theirs, by file name.
 struct Claims { complock: HashMap<String, (String, u64)>, dmm: HashMap<String, Known> }
 fn claims(citadel: &Path) -> Claims {
@@ -86,7 +128,7 @@ fn claims(citadel: &Path) -> Claims {
             for f in &files {
                 let own = stem(Path::new(f));
                 let name = if files.len() > 1 { format!("{name} ({})", own.strip_prefix(&format!("{id}_")).unwrap_or(&own)) } else { name.clone() };
-                dmm.insert(f.to_ascii_lowercase(), Known { name, from: id.parse().ok().map(|id| From { id, image: image.clone(), ..From::default() }) });
+                dmm.insert(f.to_ascii_lowercase(), Known { name, from: id.parse().ok().map(|id| From { id, image: image.clone(), ..From::default() }), ..Known::default() });
             }
         }
     }
@@ -109,15 +151,36 @@ fn packs(citadel: &Path, l: &Library) -> Vec<Pack> {
         let copy = !seen.insert(id.clone());
         if copy && slot.is_none() { continue; }
         let (known, theirs) = (l.packs.get(&id), c.dmm.get(&file));
-        let (mut name, mut from) = known.or(theirs).map_or_else(|| (stem(&path), None), |k| (k.name.clone(), k.from.clone()));
+        let (mut title, mut from) = known.or(theirs).map_or_else(|| (stem(&path), None), |k| (k.name.clone(), k.from.clone()));
         let mut owner = (theirs.is_some() && known.is_none()).then_some(DMM);
-        if let Some((n, _)) = c.complock.get(&file).filter(|x| slot.is_some() && x.1 == size) { (name, from, owner) = (n.clone(), None, Some("CompLock")); }
-        if id == LOOK { (name, from, owner) = ("Your Aimlock look".into(), None, None); }
+        if let Some((n, _)) = c.complock.get(&file).filter(|x| slot.is_some() && x.1 == size) { (title, from, owner) = (n.clone(), None, Some("CompLock")); }
+        if id == LOOK { (title, from, owner) = ("Your Aimlock look".into(), None, None); }
         // Unreadable packs, and second copies of one already listed, can't be told apart later. They stay where they are.
         if copy || vpk.is_none() { owner = Some(if copy { "Copy of another pack" } else { "Not readable" }); id = file; }
-        out.push(Pack { item: Item { id, name, from, size, picture: None, slot, owner, heroes: vec![], kinds: vec![], loses: vec![] }, path, vpk });
+        let (own, part) = (known.filter(|_| owner.is_none()), known.map_or(String::new(), |k| k.part.clone()));
+        let set = own.and_then(|k| k.from.as_ref().map(|f| format!("{}-{}", shot(f), f.file)).or((!k.set.is_empty()).then(|| k.set.clone()))).unwrap_or_else(|| id.clone());
+        let (name, pick) = (if part.is_empty() { title.clone() } else { format!("{title} ({part})") }, own.is_some_and(|k| k.pick));
+        out.push(Pack { item: Item { id, name, from, size, set, title, part, pick, rivals: vec![], over: vec![], picture: None, slot, owner, heroes: vec![], kinds: vec![], loses: vec![] }, path, vpk });
+    }
+    for of in sets(&out) {
+        if of.iter().any(|i| out[*i].item.slot.is_some()) { for i in &of { out[*i].item.pick = out[*i].item.slot.is_some(); } }
+        if of.len() < 2 || of.iter().all(|i| !out[*i].item.part.is_empty()) { continue; }
+        // From before options had names of their own. Most names agree on the title, even if the player renamed one.
+        let titles: Vec<String> = of.iter().map(|i| { let m = &out[*i].item; if m.part.is_empty() { cut(&m.title).into() } else { m.title.clone() } }).collect();
+        let title = titles.iter().rev().max_by_key(|t| titles.iter().filter(|x| x == t).count()).unwrap().clone();
+        for i in of {
+            let m = &mut out[i].item;
+            if m.part.is_empty() { m.part = m.name.strip_prefix(&format!("{title} (")).and_then(|r| r.strip_suffix(')')).unwrap_or(&m.name).into(); }
+            m.title = title.clone();
+        }
     }
     out
+}
+/// Which packs belong together, as places in the list.
+fn sets(all: &[Pack]) -> Vec<Vec<usize>> {
+    let mut by: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, p) in all.iter().enumerate() { by.entry(&p.item.set).or_default().push(i); }
+    by.into_values().collect()
 }
 
 /// The whole list for the window. Slow, so never on the main thread.
@@ -143,6 +206,16 @@ pub fn scan(citadel: &Path, heroes: &[Hero]) -> Res<(Vec<Item>, Vec<Profile>)> {
         item.heroes = heroes.iter().zip(own).filter_map(|(h, o)| o.then(|| h.id.clone())).collect();
         item
     }).collect();
+    for of in sets(&all) {
+        let of: Vec<(usize, &Vpk)> = of.into_iter().filter_map(|i| Some((i, all[i].vpk.as_ref()?))).collect();
+        if !of.is_empty() && !of.iter().any(|x| out[x.0].pick) { out[of[main_of(&of.iter().map(|x| x.1).collect::<Vec<_>>())].0].pick = true; }
+        for (k, (a, v)) in of.iter().enumerate() {
+            for (b, w) in &of[k + 1..] {
+                if rival(v, w) { let (x, y) = (out[*a].id.clone(), out[*b].id.clone()); out[*a].rivals.push(y); out[*b].rivals.push(x); }
+                else if shared(v, w) > 0 { let (top, low) = if weight(v) < weight(w) { (*a, *b) } else { (*b, *a) }; let id = out[low].id.clone(); out[top].over.push(id); }
+            }
+        }
+    }
     let on = out.iter().take_while(|i| i.slot.is_some()).count();
     out[on..].sort_by_key(|i| i.name.to_lowercase());
     Ok((out, l.profiles))
@@ -186,12 +259,18 @@ pub fn arrange(citadel: &Path, want: &[String]) -> Res<()> {
         let (to, Some(v)) = (goal.get(p.item.id.as_str()).copied(), &p.vpk) else { continue };
         if to == p.item.slot { continue; }
         let id = &p.item.id;
-        if id != LOOK && !l.packs.contains_key(id) { l.packs.insert(id.clone(), Known { name: p.item.name.clone(), from: None }); named = true; }
+        if id != LOOK && !l.packs.contains_key(id) { l.packs.insert(id.clone(), Known { name: p.item.name.clone(), ..Known::default() }); named = true; }
         for (f, end) in parts(&p.path, v) {
             let h = home(citadel).join(format!("{id}{end}"));
             if p.item.slot.is_some() { out.push((f, h.clone())); }
             if let Some(n) = to { back.push((h, citadel.join("addons").join(format!("pak{n:02}{end}")))); }
         }
+    }
+    // A mod that's turned off remembers which of its options were on.
+    let picked: HashSet<&str> = list.iter().map(|p| p.item.set.as_str()).collect();
+    for p in all.iter().filter(|p| p.item.owner.is_none()) {
+        let (pick, Some(k)) = (if picked.contains(p.item.set.as_str()) { goal.contains_key(p.item.id.as_str()) } else { p.item.pick }, l.packs.get_mut(&p.item.id)) else { continue };
+        if k.pick != pick { k.pick = pick; named = true; }
     }
     fs::create_dir_all(home(citadel)).map_err(text)?;
     if named { save(citadel, &l)?; }
@@ -214,8 +293,8 @@ fn copy(f: &Path, to: &Path) -> std::io::Result<()> {
 }
 fn active(all: &[Pack]) -> Vec<String> { all.iter().filter(|p| p.item.slot.is_some()).map(|p| p.item.id.clone()).collect() }
 
-/// Adds a pack, or every pack inside an archive, and turns it on. Packs that change the same files are usually versions of one mod, so only the first of those goes on.
-/// With `replace`, the new packs take the place of that one and of any others from the same download.
+/// Adds a pack, or every pack inside an archive as one mod with options, and turns it on. Of those only the main one goes on, and the player picks the rest.
+/// With `replace`, the new packs take the place of that one and of any others from the same download. Options that were picked before stay picked.
 pub fn add(citadel: &Path, file: &Path, name: &str, from: Option<From>, replace: Option<&str>) -> Res<Vec<String>> {
     let tmp = home(citadel).join("unpacking");
     let _ = fs::remove_dir_all(&tmp);
@@ -250,12 +329,7 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
     let old = packs(citadel, &l);
     let origin = |i: &Item| i.from.as_ref().map(|f| (f.id, f.file, f.sound));
     let gone: Vec<&Item> = old.iter().map(|o| &o.item).find(|i| Some(i.id.as_str()) == replace && i.owner.is_none()).map_or(vec![], |r| old.iter().map(|o| &o.item).filter(|i| i.id == r.id || i.owner.is_none() && origin(i).is_some() && origin(i) == origin(r)).collect());
-    let many = found.len() > 1;
-    let label = |p: &Path| if many { format!("{name} ({})", stem(p)) } else { name.to_string() };
-    // In an update, the versions that were on stay on.
-    let was = |p: &Path| gone.iter().find(|g| g.name == label(p)).map(|g| g.slot.is_some());
-    found.sort_by_key(|p| was(p) != Some(true));
-    let (mut ids, mut on, mut taken): (Vec<String>, Vec<String>, HashSet<String>) = (vec![], vec![], HashSet::new());
+    let parts_of = if found.len() > 1 { labels(&found, tmp) } else { vec![String::new()] };
     // Every pack is looked at before any is copied, so a refusal leaves nothing behind.
     let found = found.iter().map(|p| {
         let v = Vpk::open(p).map_err(|_| format!("{} is damaged or isn't a mod pack.", file_name(p)))?;
@@ -266,8 +340,21 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
         if let Some((f, _)) = files.iter().find(|f| !f.0.is_file()) { return Err(format!("{} is missing. Add the archive the mod came in.", file_name(f))); }
         Ok((p, v, id, files))
     }).collect::<Res<Vec<_>>>()?;
-    for (p, v, id, files) in found {
-        if was(p) != Some(false) && v.names().all(|n| !taken.contains(n)) { on.push(id.clone()); taken.extend(v.names().cloned()); }
+    let ids: Vec<String> = found.iter().map(|f| f.2.clone()).collect();
+    // The same pack in the library, or the one it replaces. Options from before they had names go by their file.
+    let before: Vec<Option<&Item>> = found.iter().zip(&parts_of).map(|((p, _, id, _), part)| old.iter().map(|o| &o.item).find(|i| i.id == *id).or_else(|| gone.iter().find(|g| g.part == *part || g.part == stem(p)).copied())).collect();
+    let (main, mut picks) = (main_of(&found.iter().map(|f| &f.1).collect::<Vec<_>>()), (0..found.len()).filter(|i| before[*i].is_some_and(|b| b.pick)).collect::<Vec<_>>());
+    // Extras for a skin that's off would show on nothing.
+    let bare = |i: &usize| shared(&found[*i].1, &found[main].1) > 0;
+    if !picks.iter().any(|i| *i == main || rival(&found[*i].1, &found[main].1)) && (picks.is_empty() || before[main].is_none() || picks.iter().any(bare)) { picks.push(main); }
+    // Small ones change a bit of the bigger ones, so they go first.
+    picks.retain(|i| !ids[..*i].contains(&ids[*i]));
+    picks.sort_by_key(|i| weight(&found[*i].1));
+    let mut on: Vec<String> = picks.iter().map(|i| ids[*i].clone()).collect();
+    // Adding a mod again doesn't undo a rename.
+    let key = from.as_ref().map_or_else(|| ids[0].clone(), |f| format!("{}-{}", shot(f), f.file));
+    let title = old.iter().map(|o| &o.item).find(|i| i.set == key && ids.contains(&i.id)).map_or(name, |i| i.title.as_str());
+    for ((_, _, id, files), part) in found.into_iter().zip(parts_of) {
         if !old.iter().any(|o| o.item.id == id) {
             // The listing goes last, so a pack never shows up before its parts are there.
             for (f, end) in files.into_iter().rev() {
@@ -276,29 +363,33 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
                 if f.starts_with(home(citadel)) { fs::rename(&f, &to) } else { copy(&f, &to) }.map_err(|e| format!("Couldn't copy {}: {e}", file_name(&f)))?;
             }
         }
-        // Adding a mod again doesn't undo a rename.
-        let known = l.packs.entry(id.clone()).or_insert_with(|| Known { name: label(p), from: None });
+        let known = l.packs.entry(id.clone()).or_insert_with(|| Known { name: name.into(), ..Known::default() });
+        if !part.is_empty() { (known.name, known.part, known.set) = (title.into(), part, ids[0].clone()); }
         if from.is_some() { known.from = from.clone(); }
-        ids.push(id);
+        known.pick = on.contains(&id);
     }
-    if on.is_empty() { on.push(ids[0].clone()); }
     save(citadel, &l)?;
     let mut want = active(&old);
-    if gone.is_empty() { on.retain(|o| !want.contains(o)); want.append(&mut on); }
+    // Next to options that are on already, or after everything else.
+    if gone.is_empty() { let at = want.iter().rposition(|w| on.contains(w)).map_or(want.len(), |i| i + 1); on.retain(|o| !want.contains(o)); want.splice(at..at, on.iter().cloned()); }
     // An update to a mod that's off stays off.
-    let swap = |list: &mut Vec<String>| if let Some(i) = list.iter().position(|w| gone.iter().any(|g| g.id == *w)) {
+    let swap = |list: &mut Vec<String>, on: &[String]| if let Some(i) = list.iter().position(|w| gone.iter().any(|g| g.id == *w)) {
         list.insert(i, String::new());
         list.retain(|w| !on.contains(w) && !gone.iter().any(|g| g.id == *w));
         let i = list.iter().position(|w| w.is_empty()).unwrap();
         list.splice(i..=i, on.iter().cloned());
     };
-    swap(&mut want);
+    swap(&mut want, &on);
     arrange(citadel, &want)?;
     if !gone.is_empty() {
         l = library(citadel)?;
-        for p in &mut l.profiles { swap(&mut p.on); }
+        for p in &mut l.profiles {
+            // A profile keeps its own options, as far as the new version has them.
+            let own: Vec<String> = p.on.iter().filter_map(|w| Some(ids[before.iter().position(|b| b.is_some_and(|b| b.id == *w))?].clone())).filter(|i| !gone.iter().any(|g| g.id == *i)).collect();
+            swap(&mut p.on, if own.is_empty() { &on } else { &own });
+        }
         save(citadel, &l)?;
-        for g in gone.iter().filter(|g| !ids.contains(&g.id)) { delete(citadel, &g.id)?; }
+        delete(citadel, &gone.iter().filter(|g| !ids.contains(&g.id)).map(|g| g.id.clone()).collect::<Vec<_>>())?;
     }
     Ok(ids)
 }
@@ -319,28 +410,38 @@ pub fn make(citadel: &Path, files: &BTreeMap<String, Vec<u8>>, name: &str) -> Re
     r
 }
 
-/// Deletes a pack for good. Only packs we look after.
-pub fn delete(citadel: &Path, id: &str) -> Res<()> {
+/// Deletes packs for good. Only ones we look after, and nothing if one of them isn't.
+pub fn delete(citadel: &Path, ids: &[String]) -> Res<()> {
     let all = packs(citadel, &library(citadel)?);
-    let p = all.iter().find(|p| p.item.id == id).ok_or("That mod isn't there any more.")?;
-    if let Some(o) = p.item.owner { return Err(format!("{} can't be deleted here ({o}).", p.item.name)); }
-    let Some(v) = &p.vpk else { return Err(format!("{} can't be read, so it can't be deleted here.", p.item.name)) };
-    if p.item.slot.is_some() { let mut want = active(&all); want.retain(|w| w != id); arrange(citadel, &want)?; }
-    for (_, end) in parts(&p.path, v) { fs::remove_file(home(citadel).join(format!("{id}{end}"))).map_err(|e| format!("Couldn't delete {}: {e}", p.item.name))?; }
+    let doomed = ids.iter().map(|id| {
+        let p = all.iter().find(|p| p.item.id == *id).ok_or("That mod isn't there any more.")?;
+        if let Some(o) = p.item.owner { return Err(format!("{} can't be deleted here ({o}).", p.item.name)); }
+        Ok((p, p.vpk.as_ref().ok_or_else(|| format!("{} can't be read, so it can't be deleted here.", p.item.name))?))
+    }).collect::<Res<Vec<_>>>()?;
+    if doomed.iter().any(|d| d.0.item.slot.is_some()) { let mut want = active(&all); want.retain(|w| !ids.contains(w)); arrange(citadel, &want)?; }
     let mut l = library(citadel)?;
-    l.packs.remove(id);
+    let (mut left, mut r): (Vec<&Item>, _) = (all.iter().map(|p| &p.item).collect(), Ok(()));
+    for (p, v) in doomed {
+        // The listing goes first, so a pack that's half gone doesn't show up.
+        if let Some(e) = parts(&p.path, v).into_iter().find_map(|(_, end)| fs::remove_file(home(citadel).join(format!("{}{end}", p.item.id))).err()) { r = Err(format!("Couldn't delete {}: {e}", p.item.name)); break; }
+        l.packs.remove(&p.item.id);
+        left.retain(|i| i.id != p.item.id);
+        // The picture belongs to the mod, which can have more packs.
+        if let Some(n) = p.item.from.as_ref().map(shot) { if !left.iter().any(|o| o.from.as_ref().map(shot).as_ref() == Some(&n)) { for end in ["", COVERED] { let _ = fs::remove_file(shots(citadel).join(format!("{n}{end}"))); } } }
+    }
     save(citadel, &l)?;
-    // The picture belongs to the mod, which can have more packs.
-    if let Some(n) = p.item.from.as_ref().map(shot) { if !all.iter().any(|o| o.item.id != id && o.item.from.as_ref().map(shot).as_ref() == Some(&n)) { for end in ["", COVERED] { let _ = fs::remove_file(shots(citadel).join(format!("{n}{end}"))); } } }
-    Ok(())
+    r
 }
 
-pub fn rename(citadel: &Path, id: &str, name: &str) -> Res<()> {
+/// Gives a mod another name. Its options keep theirs.
+pub fn rename(citadel: &Path, ids: &[String], name: &str) -> Res<()> {
     let mut l = library(citadel)?;
-    // An entry in the list is what makes a pack ours, so one that isn't can't get a name here.
-    if let Some(i) = packs(citadel, &l).iter().map(|p| &p.item).find(|i| i.id == id) { if let Some(o) = i.owner { return Err(format!("{} can't be renamed here ({o}).", i.name)); } }
-    let from = l.packs.get(id).and_then(|k| k.from.clone());
-    l.packs.insert(id.into(), Known { name: name.trim().into(), from });
+    for i in packs(citadel, &l).into_iter().map(|p| p.item).filter(|i| ids.contains(&i.id)) {
+        // An entry in the list is what makes a pack ours, so one that isn't can't get a name here.
+        if let Some(o) = i.owner { return Err(format!("{} can't be renamed here ({o}).", i.name)); }
+        let k = l.packs.entry(i.id).or_default();
+        (k.name, k.part) = (name.trim().into(), i.part);
+    }
     save(citadel, &l)
 }
 
