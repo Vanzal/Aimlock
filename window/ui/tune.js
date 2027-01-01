@@ -50,8 +50,9 @@ function fpsBox() {
   if (!list) return `<div class="box"><h3>FPS settings</h3><p class="${broken ? 'warn' : ''}">${esc(broken || 'Reading Deadlock’s settings…')}</p></div>`;
   const on = picks(), free = list.filter(s => !s.owner), lock = st.busy ? 'disabled' : '', gone = free.filter(s => on.has(s.id) && !s.on);
   const now = PRESETS.find(p => free.every(s => on.has(s.id) === s.level <= p[1])), tools = [...new Set(list.map(s => s.owner).filter(Boolean))];
-  return `<div class="box"><h3>FPS settings</h3><div class="chips below">${PRESETS.map(p => `<button class="chip" data-do="fpspreset" data-v="${p[1]}" aria-pressed="${p === now}" ${lock}>${p[0]}</button>`).join('')}</div>
-<p>${now ? now[2] : 'Your own mix.'} Changes show the next time Deadlock starts.</p>
+  return `<div class="box"><div class="ends"><h3>Looks best</h3><p>${now ? '' : 'Your own mix. '}Changes show the next time Deadlock starts.</p><h3>Runs fastest</h3></div>
+<div class="tiers">${PRESETS.map(p => `<button data-do="fpspreset" data-v="${p[1]}" aria-pressed="${p === now}" ${lock}><b>${p[0]}</b><small>${p[2]}</small></button>`).join('')}</div></div>
+<div class="box"><h3>FPS settings</h3>
 ${gone.length ? `<div class="gone"><p class="warn">${gone.length === 1 ? 'One of your settings is' : `${gone.length} of your settings are`} missing from Deadlock. Game updates remove them.</p><button class="btn" data-do="fpsagain" ${lock}>Put ${gone.length === 1 ? 'it' : 'them'} back</button></div>` : ''}
 <div class="tune">${list.map(s => `<button class="tog ${s.owner ? 'owned' : ''}" role="switch" data-do="fps" data-v="${s.id}" aria-checked="${!s.owner && on.has(s.id)}" ${s.owner ? 'disabled' : lock}><i></i><span><b>${esc(s.name)}</b><small>${s.owner ? `Already set by ${esc(s.owner)}` : esc(s.words)}</small></span></button>`).join('')}</div>
 ${tools.length ? `<p>Aimlock leaves settings from ${esc(tools.join(' and '))} alone.</p>` : ''}</div>`;
@@ -71,7 +72,7 @@ ${doubt ? `<p class="warn">${esc(doubt)}</p>` : bad.length ? `<p class="warn">${
 }
 
 Object.assign(modPages, {
-  Performance: () => `<h1>Performance</h1><p class="sub">Trades looks for speed. The gain depends on your PC, so compare your FPS in a match before and after.</p>${st.game ? fpsBox() + autoBox() : '<div class="box"><p>Choose the Deadlock folder first.</p></div>'}`,
+  Performance: () => `${head('Performance', 'Trades looks for speed. The gain depends on your PC, so compare your FPS in a match before and after.')}${st.game ? fpsBox() + autoBox() : '<div class="box"><p>Choose the Deadlock folder first.</p></div>'}`,
 });
 Object.assign(enter, { Performance: load });
 Object.assign(typed, { autoexec: v => { text = v; check(); render(); }, ...Object.fromEntries(LIMITS.map(([n]) => [`limit-${n}`, v => put1(n, v)])) });

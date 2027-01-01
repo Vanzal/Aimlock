@@ -210,9 +210,9 @@ fn choose_game(app: AppHandle, window: WebviewWindow) {
 fn find_game(app: AppHandle) { match steam::detect() { Some(g) => open_game(&app, g), None => say(&app, "Deadlock wasn't found in your Steam libraries.", "warn") } }
 #[tauri::command(async)]
 fn open_addons(app: AppHandle) { let g = state(&app).game.clone(); if let Some(g) = g { steam::launch(&g.join("addons").to_string_lossy()); } }
-/// Opens a mod's page in the browser. It takes the number only, so the page can't open anything else.
+/// Opens a mod's page in the browser. It takes a kind and a number only, so the page can't open anything else.
 #[tauri::command(async)]
-fn open_page(id: u64, sound: bool) { steam::launch(&format!("https://gamebanana.com/{}/{id}", if sound { "sounds" } else { "mods" })); }
+fn open_page(kind: String, id: u64) { if ["mods", "sounds", "members"].contains(&kind.as_str()) { steam::launch(&format!("https://gamebanana.com/{kind}/{id}")); } }
 #[tauri::command(async)]
 fn start_deadlock(app: AppHandle, plain: bool) -> Res<()> {
     let g = state(&app).game.clone().ok_or("Choose the Deadlock folder first.")?;
@@ -259,6 +259,9 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
     let (list, profiles) = mods::scan(&g, &heroes)?;
     Ok(Mods { list, profiles })
 }
+/// What was saved about a mod when it was downloaded.
+#[tauri::command(async)]
+fn details(app: AppHandle, id: u64, sound: bool) -> Option<mods::Details> { let g = state(&app).game.clone(); mods::details(&g?, id, sound) }
 fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
     let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver(_) | Job::Pictures(_) | Job::Names(_));
     if moves && steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
@@ -417,7 +420,7 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, details, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
         // The saved pictures of the user's mods, at http://picture.localhost/<name>.
         .register_uri_scheme_protocol("picture", |c, r| {
             let g = state(c.app_handle()).game.clone();
