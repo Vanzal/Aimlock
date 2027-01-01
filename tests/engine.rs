@@ -356,6 +356,14 @@ fn a_download_with_options_is_one_mod() {
     let old = list().into_iter().map(|i| format!(r#""{}":{{"name":"Cat (pak{})","from":{{"id":7,"file":2}}}}"#, i.id, match i.part.as_str() { "Base" => 81, "Sounds" => 87, "Hands - Gloves" => 86, _ => 85 })).collect::<Vec<_>>().join(",");
     std::fs::write(&lib, format!(r#"{{"packs":{{{old}}}}}"#)).unwrap();
     assert_eq!((item("pak81").title.as_str(), item("pak81").set == item("pak86").set), ("Cat", true));
+    // So does GameBanana's list of what's in the download. A pack that isn't here is no problem, and names that fit two packs are left out.
+    let set = item("pak81").set;
+    assert!(mods::name_parts(&d, &set, "README.txt\npak81_dir.vpk\npak85_dir.vpk\n").is_err());
+    assert!(mods::name_parts(&d, &set, "").is_err());
+    mods::name_parts(&d, &set, "1 Bag/pak84_dir.vpk\r\n1 Hands - Gloves/pak86_dir.vpk\r\n1 Hands - Paws (soft)/pak85_dir.vpk\r\n1 Hands - Paws (soft)/pak85_001.vpk\r\n2 A/pak87_dir.vpk\r\n2 B/pak87_dir.vpk\r\n4 Base/pak81_dir.vpk\r\nREADME.txt\r\n").unwrap();
+    let mut names: Vec<_> = list().into_iter().map(|i| (i.title, i.part)).collect(); names.sort();
+    assert_eq!(names, ["Base", "Hands - Gloves", "Hands - Paws (soft)", "pak87"].map(|p| ("Cat".to_string(), p.to_string())));
+    std::fs::write(&lib, format!(r#"{{"packs":{{{old}}}}}"#)).unwrap();
     mods::arrange(&d, &ids(&["pak86", "pak81"])).unwrap();
     mods::add(&d, &zip, "Cat", from(2), None).unwrap();
     assert_eq!(on(), ["Hands - Gloves", "Base"]);
