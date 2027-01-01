@@ -12,7 +12,7 @@ A small Windows app that recolours Deadlock's heroes, map and sky, and swaps its
 - **Texture detail:** four levels of smaller textures that use less graphics memory, with heroes on a separate switch
 - **Sound:** your own headshot, body shot and killing blow sounds (OGG, WAV, MP3) with volume, pitch and silence trim, plus gun volume
 - **Crosshair:** design one with a live preview, copy it as a Deadlock code, or paste someone else's code to edit it
-- **Mods library:** add mods from .vpk, .zip, .7z or .rar files, switch them on and off, pick the options of ones that have several, change which one wins, save profiles, and start Deadlock without mods. Each mod has its own page with its description, pictures, changelog, comments and files
+- **Mods library:** add mods from .vpk, .zip, .7z or .rar files, switch them on and off, pick the options of ones that have several, change which one wins, save profiles, and start Deadlock without mods. Each mod has its own page with its description, pictures, changelog, comments and files. All but the comments are saved when you download it, so they open without internet too
 - **Store:** find mods and sounds on [GameBanana](https://gamebanana.com/games/20948), install them, and check for updates
 - **Hero skins:** pick a skin for each hero, or shuffle them all
 - **Skin editor:** start from a hero's normal look or a skin you have, change its colours, portraits and sounds, and save it as a new mod

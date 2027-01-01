@@ -297,8 +297,22 @@ fn mods_turn_on_off_and_change_order() {
     assert!(list().iter().filter(|i| i.from == from(2)).all(|i| i.picture.as_deref() == Some("mod-7-covered")));
     assert_eq!(mods::picture(&d, "mod-7-covered").unwrap(), b"covered");
     for n in ["", "mod-8", "../library.json", "..\\library.json", "C:mod-7"] { assert!(mods::picture(&d, n).is_none(), "{n}"); }
-    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file(), "{left}"); mods::delete(&d, &[i.clone()]).unwrap(); }
-    assert!(!shots.join("mod-7").exists() && !shots.join("mod-7-covered").exists());
+    // So do its other pictures and its details, and another mod's stay.
+    let kept = d.join("aimlock/details");
+    std::fs::create_dir_all(&kept).unwrap();
+    assert!(mods::details(&d, 7, false).is_none() && !list().iter().any(|i| i.kept));
+    std::fs::write(kept.join("mod-7.json"), "[").unwrap();
+    assert!(mods::details(&d, 7, false).is_none(), "a damaged file counts as none");
+    let pic = |n| serde_json::json!({ "_sBaseUrl": "https://images.gamebanana.com/x", "_sFile530": n });
+    std::fs::write(kept.join("mod-7.json"), serde_json::json!({ "at": 5, "about": { "_sName": "Set", "_aPreviewMedia": { "_aImages": [pic("a"), pic("b"), pic("c")] } }, "log": { "_aRecords": [] } }).to_string()).unwrap();
+    for n in ["mod-7-2", "mod-70", "mod-70-1", "sound-7"] { std::fs::write(shots.join(n), b"x").unwrap(); }
+    let it = mods::details(&d, 7, false).unwrap();
+    assert_eq!((it.at, it.about["_sName"].as_str(), it.shots), (5, Some("Set"), vec!["mod-7-covered".to_string(), "mod-7-2".into()]));
+    assert!(mods::details(&d, 7, true).is_none(), "sounds are numbered separately");
+    assert_eq!(list().iter().filter(|i| i.kept).count(), 3);
+    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file() && kept.join("mod-7.json").is_file(), "{left}"); mods::delete(&d, &[i.clone()]).unwrap(); }
+    assert!(["mod-7", "mod-7-covered", "mod-7-2"].iter().all(|n| !shots.join(n).exists()) && !kept.join("mod-7.json").exists());
+    assert!(["mod-70", "mod-70-1", "sound-7"].iter().all(|n| shots.join(n).is_file()));
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
     assert!(mods::add(&d, &d.join("bad.zip"), "x", None, None).is_err());
     assert!(!d.join("aimlock/unpacking").exists());

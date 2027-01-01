@@ -88,7 +88,7 @@ const modPic = m => face(m) ? `<img src="${esc(face(m))}" alt="" loading="lazy">
 const lostTo = m => m.loses.map(([id, n]) => modOf(id).name + (n ? ` (${files(n)})` : ''));
 const lostWords = m => m.loses.length ? `<small class="warn" title="${esc(lostTo(m).join('\n'))}">Partly replaced by ${esc(few(lostTo(m)))}.</small>` : '';
 // Sounds have no pictures on GameBanana.
-const faceless = () => lib.mods.filter(m => m.from && !m.from.sound && !m.picture).length, nameless = () => lib.mods.some(m => m.from && !by(m));
+const faceless = () => lib.mods.filter(m => m.from && !m.from.sound && !m.picture).length, nameless = () => lib.mods.some(m => m.from && (!by(m) || !m.kept));
 const keeper = m => !m.owner ? '' : /Aimlock|CompLock|Manager/.test(m.owner) ? `Looked after by ${m.owner}` : m.owner;
 const facts = m => [isOn(m) && m.parts.filter(isOn).map(p => `pak${pad(p.slot)}`).slice(0, 2).join(', ') + (m.parts.filter(isOn).length > 2 ? '…' : ''), m.heroes.length > 3 ? `${m.heroes.length} heroes` : m.heroes.map(heroName).join(', '), m.kinds.join(', '), size(m.size)];
 const small = l => `<small>${l.filter(Boolean).map(esc).join(' · ')}</small>`;
@@ -150,7 +150,7 @@ const modPages = {
     const theirs = lib.list.filter(m => m.owner === 'Deadlock Mod Manager').length, n = faceless();
     const heroes = st.heroes.filter(([h]) => h === sift.hero || lib.list.some(m => m.heroes.includes(h))), kinds = ['Skins', 'Sounds', 'HUD', 'Map', 'Other'].filter(k => k === sift.kind || lib.list.some(m => kindsOf(m).includes(k)));
     const list = lib.mods.filter(fits), view = (v, n) => `<button data-do="modview" data-v="${v}" aria-pressed="${sift.list === !!v}" aria-label="${n}" title="${n}">${icon(n)}</button>`;
-    return `${top}<div class="row tools">${searchBox('modq', sift.q, 'Search mods or authors')}${withIcon('Person', choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero))}${withIcon('Tag', choice('modkind', 'Category', [['', 'All categories'], ...kinds.map(k => [k, k])], sift.kind))}${n || nameless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>${icon('Get')}Get ${n === 1 ? '1 missing picture' : n ? `${n} missing pictures` : 'missing authors'}</button>` : ''}</div>
+    return `${top}<div class="row tools">${searchBox('modq', sift.q, 'Search mods or authors')}${withIcon('Person', choice('modhero', 'Hero', [['', 'All heroes'], ...heroes], sift.hero))}${withIcon('Tag', choice('modkind', 'Category', [['', 'All categories'], ...kinds.map(k => [k, k])], sift.kind))}${n || nameless() ? `<button class="btn" data-do="modpics" title="From GameBanana" ${st.busy ? 'disabled' : ''}>${icon('Get')}Get ${n === 1 ? '1 missing picture' : n ? `${n} missing pictures` : 'missing details'}</button>` : ''}</div>
 <div class="row tools">${segs('modtab', TABS.map(([t, n, i]) => [t, n, i, lib.mods.filter(m => inTab(m, t)).length]), sift.tab, 'Which mods')}<span class="sp"></span><div class="seg" role="group" aria-label="View">${view('', 'Cards')}${view('1', 'List')}</div></div>
 ${st.hidden ? `<div class="box strip"><span class="warn">${icon('warn')}</span><div><b>Deadlock was last started without mods</b><p>“Start Deadlock” turns them all on again.</p></div></div>` : ''}
 ${theirs ? `<div class="box strip"><span class="warn">${icon('warn')}</span><div><b>Bring over your mods</b><p>Deadlock Mod Manager looks after ${theirs === 1 ? '1 pack here. Bring it over to turn it' : `${theirs} packs here. Bring them over to turn them`} on and off in Aimlock. Its own files stay where they are, and the pictures come from GameBanana.</p></div><button class="btn main" data-do="modbring" ${st.busy ? 'disabled' : ''}>${theirs === 1 ? 'Bring it over' : 'Bring them over'}</button></div>` : ''}
@@ -180,7 +180,7 @@ const modActs = {
     note = null;
     await mods({ Pictures: bare });
     const n = faceless();
-    if (!note) say(!n ? 'Your mods have their pictures and authors now.' : `${n === 1 ? '1 mod' : `${n} mods`} still without a picture. ${bare ? 'GameBanana may not have one, or you may be offline.' : 'Authors can mark pictures as sensitive. You can switch those on in Settings.'}`, n ? 'plain' : 'ok');
+    if (!note) say(!n ? nameless() ? 'GameBanana didn’t have the details of every mod, or you may be offline.' : 'Your mods have their pictures and details now.' : `${n === 1 ? '1 mod' : `${n} mods`} still without a picture. ${bare ? 'GameBanana may not have one, or you may be offline.' : 'Authors can mark pictures as sensitive. You can switch those on in Settings.'}`, n ? 'plain' : 'ok');
   },
   modon: id => { const m = modOf(id); return mods({ Arrange: isOn(m) ? lib.list.filter(p => isOn(p) && p.set !== id).map(p => p.id) : [...onIds(), ...stack(chosen(m)).map(p => p.id)] }); },
   options: id => { pickOptions(modOf(id)); render(); }, optclose: () => { opts = null; render(); },

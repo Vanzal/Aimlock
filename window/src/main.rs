@@ -259,6 +259,9 @@ fn library(app: AppHandle, window: WebviewWindow, job: Option<Job>) -> Res<Mods>
     let (list, profiles) = mods::scan(&g, &heroes)?;
     Ok(Mods { list, profiles })
 }
+/// What was saved about a mod when it was downloaded.
+#[tauri::command(async)]
+fn details(app: AppHandle, id: u64, sound: bool) -> Option<mods::Details> { let g = state(&app).game.clone(); mods::details(&g?, id, sound) }
 fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
     let moves = !matches!(job, Job::Rename(..) | Job::Profile(..) | Job::BringOver(_) | Job::Pictures(_) | Job::Names(_));
     if moves && steam::running() { return Err("Close Deadlock first. Mods can't be changed while it's open.".into()); }
@@ -417,7 +420,7 @@ fn main() {
     let cfg = load();
     let r = tauri::Builder::default()
         .manage(Mutex::new(State { stored: cfg.clone(), cfg, ..State::default() }))
-        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
+        .invoke_handler(tauri::generate_handler![start, set, aim, apply, save_as, remove, choose_game, find_game, open_addons, open_page, start_deadlock, library, details, fps, autoexec, unknown, choose_sound, play, skin_open, skin_picture, skin_listen, choose_picture, check_sound, skin_save, minimise, maximise, close])
         // The saved pictures of the user's mods, at http://picture.localhost/<name>.
         .register_uri_scheme_protocol("picture", |c, r| {
             let g = state(c.app_handle()).game.clone();
