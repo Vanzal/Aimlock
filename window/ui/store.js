@@ -7,10 +7,10 @@ const SORTS = [['', 'Popular now'], ['Generic_MostLiked', 'Most liked'], ['Gener
 const BROKE = Date.UTC(2026, 9, 16) / 1000;
 // The Store's search and what it found. `not` hides what matches the picked hero and category instead of showing it, `nsfw` is 'hide' or 'only',
 // and `fresh` hides outdated mods. `page` is the next one to ask GameBanana for, and `done` means there are no more.
-// `mod` is the one whose page is open, and `from` and `y` are where Back leads.
+// `mod` is the one whose page is open, and `from` is the page it was opened from.
 // An open mod has its `set` if it's in the library, GameBanana's numbers if it has any, and in `data` what GameBanana says about it.
 // `kept` is what was saved when it was downloaded. It shows until GameBanana answers, which makes the page `live`.
-const shop = { q: '', hero: '', cat: '', sound: false, sort: '', not: false, nsfw: '', fresh: false, page: 1, list: null, done: false, busy: false, error: '', mod: null, from: 'Store', y: 0 };
+const shop = { q: '', hero: '', cat: '', sound: false, sort: '', not: false, nsfw: '', fresh: false, page: 1, list: null, done: false, busy: false, error: '', mod: null, from: 'Store' };
 // The hero on the Hero skins page, that hero's skins in the Store, and GameBanana's number for each hero.
 let wearer = '', rack = { list: null, error: '' }, tags = null, asked = 0, typing = 0;
 // Whether pictures marked as sensitive show, here and in the library.
@@ -78,9 +78,7 @@ async function count(l) {
   render();
 }
 async function open(id, sound, set = '', tab = 'Overview') {
-  // A search still waiting to start runs when the user comes back.
-  if (typing) { typing = clearTimeout(typing); shop.list = null; }
-  if (page !== 'Mod') { shop.y = $('#main').scrollTop; shop.from = page; }
+  if (page !== 'Mod') { leave(); shop.from = page; }
   const m = shop.mod = { id, sound, set, tab, data: null, error: '', kept: null, live: false };
   doomed = ''; page = 'Mod'; render(); $('#main').scrollTop = 0;
   if (!id) return;
@@ -363,7 +361,7 @@ Object.assign(modActs, {
   },
   naming: () => { shop.mod.naming = true; render(); $('#modname').select(); },
   enlarge: v => { const z = $('#zoom'); z.innerHTML = `<button data-do="shrink" aria-label="Close picture"><img src="${esc(v)}" alt=""></button>`; z.showModal(); }, shrink: () => $('#zoom').close(),
-  shopback: () => { shop.mod = null; doomed = ''; page = shop.from; render(); $('#main').scrollTop = shop.y; if (page === 'Store') return shop.list ? near() : find(); },
+  shopback: () => travel(past, ahead),
   get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old), retry: () => { shop.error = ''; render(); return find(!!shop.list); }, rehang: hang,
   bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
   updates, update: id => { const { from: f, parts: [m] } = modOf(id); return fresh[id] ? install(f.id, fresh[id], f.sound, m.id) : open(f.id, f.sound, id, 'Files'); },

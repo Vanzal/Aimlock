@@ -323,7 +323,25 @@ function render() {
   // On a small window the menu scrolls, so the page that's open has to come into view.
   if (shown !== page) { shown = page; $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest' }); }
 }
-function go(p) { page = p; render(); enter[p]?.(true); }
+// Back and forward work like a browser's. Each place keeps how far down it was, with the Store's list and the open mod as they were.
+const past = [], ahead = [];
+function spot() {
+  // A search still waiting to start runs when the user comes back.
+  if (typing) { typing = clearTimeout(typing); shop.list = null; }
+  return { page, y: $('#main').scrollTop, shop: { ...shop } };
+}
+function leave() { past.push(spot()); ahead.length = 0; }
+function travel(from, to) {
+  if (!from.length) return;
+  to.push(spot());
+  const s = from.pop();
+  // An answer still on its way belongs to the list that was just left.
+  asked++; doomed = ''; page = s.page;
+  Object.assign(shop, s.shop, { busy: false });
+  render(); $('#main').scrollTop = s.y;
+  enter[page]?.();
+}
+function go(p) { if (p !== page) leave(); page = p; render(); enter[p]?.(true); }
 
 // ---- Input ----
 const act = {
@@ -374,6 +392,16 @@ document.addEventListener('keydown', e => {
   const h = place(f), by = e.shiftKey ? 0.1 : 0.02, move = (v, d) => Math.max(0, Math.min(1, v + d * by));
   hsv[f] = [h[0], move(h[1], step[0]), move(h[2], step[1])];
   setColour(f, toRgb(hsv[f]));
+});
+// The side buttons of the mouse. An enlarged picture or an open match closes first, and other menus have to be closed by hand.
+document.addEventListener('mouseup', e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  const back = e.button === 3, match = back && $('[data-do=stats-back]');
+  if (back && $('#zoom').open) return act.shrink();
+  if (!cfg || $('dialog[open]')) return;
+  if (match) return match.click();
+  if (back) travel(past, ahead); else travel(ahead, past);
 });
 function drag(e) {
   const f = e.target.closest?.('.field');
