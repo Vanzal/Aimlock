@@ -70,8 +70,8 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 #msg progress::-webkit-progress-value { background: var(--lav); transition: inline-size .2s ease-out; }
 
 nav { grid-row: 3; display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--side) 88%, transparent); border-right: 1px solid var(--line); }
-nav h2 { font: 400 13px/1 "Segoe UI", sans-serif; color: var(--muted); margin: 18px 8px 8px; }
-nav h2:first-child { margin-top: 6px; }
+nav h2 { flex: 0 1 38px; min-height: 18px; box-sizing: border-box; display: flex; align-items: flex-end; font: 400 13px/1 "Segoe UI", sans-serif; color: var(--muted); margin: 0 8px; padding-bottom: 4px; }
+nav h2:first-child { flex-basis: 26px; }
 nav button { display: flex; gap: 10px; align-items: center; flex: none; width: 100%; height: 33px; padding: 0 10px; border-radius: 6px; text-align: left; white-space: nowrap; }
 nav button:hover { background: var(--raise); }
 nav button[aria-current] { background: var(--ice); color: var(--ink); }
@@ -81,7 +81,9 @@ nav button[aria-current] em { background: var(--ink); color: var(--ice); }
 .brand img { width: 36px; height: 36px; flex: none; }
 .brand b { display: block; font: 700 22px/1.05 var(--head); }
 .brand small { display: block; font-size: 12px; color: var(--muted); }
-.pages { flex: 1; min-height: 0; overflow: hidden auto; padding: 6px 8px 10px; }
+/* On a lower window the rows move closer together, so every page stays in sight. */
+.pages { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; padding: 0 8px 6px; }
+.pages button { flex: 0 1 33px; min-height: 24px; }
 .art { flex: none; width: 150px; margin: 8px auto 14px; display: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .art .s { fill: color-mix(in srgb, var(--lav) 62%, var(--side)); }
 .art .d { fill: var(--side); }
@@ -94,7 +96,7 @@ nav .fold:hover { background: none; color: var(--ice); }
 .slim { grid-template-columns: 58px minmax(0, 1fr); }
 .slim .brand { padding: 14px 11px 8px; }
 .slim .brand div, .slim nav span, .slim nav em, .slim .art { display: none; }
-.slim nav h2 { height: 1px; margin: 10px 8px; overflow: hidden; text-indent: -99px; background: var(--line); }
+.slim nav h2 { flex: none; min-height: 0; height: 1px; padding: 0; margin: 10px 8px; overflow: hidden; text-indent: -99px; background: var(--line); }
 .slim nav h2:first-child { display: none; }
 .slim .pages { scrollbar-width: none; }
 .slim nav button { padding: 0 12px; }
@@ -299,6 +301,29 @@ main > .seg { margin-bottom: 14px; }
 .library { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(206px, 10%, 244px), 1fr)); gap: 12px; margin-bottom: 14px; }
 .modcard { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .modcard:hover { border-color: var(--lav); }
+.modcard, .mod.lib { position: relative; }
+.modcard .top .btn { position: absolute; right: 8px; bottom: 8px; width: 30px; height: 30px; border-color: var(--line); background: color-mix(in srgb, var(--bg) 90%, transparent); opacity: 0; }
+.modcard:hover .top .btn:enabled, .modcard .top .btn:focus-visible { opacity: 1; }
+/* Ticking several mods */
+.tick { position: absolute; inset: 0; z-index: 1; }
+.tick i { position: absolute; left: 8px; top: 8px; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--text); border-radius: 7px; background: var(--bg); color: transparent; }
+.tick[aria-checked=true] { box-shadow: inset 0 0 0 2px var(--lav); border-radius: inherit; }
+.tick[aria-checked=true] i { border-color: var(--lav); background: var(--lav); color: var(--ink); }
+.tick i svg.i { width: 16px; height: 16px; stroke-width: 2.2; }
+.mod.lib .tick { inset: 0 -10px; }
+.mod.lib .tick i { left: 16px; top: calc(50% - 14px); }
+/* The box takes the switch's place, as clicks there only tick. */
+.mod.lib > .tick + * { visibility: hidden; }
+.batch { position: sticky; top: 0; z-index: 3; flex-wrap: wrap; gap: 8px; }
+.batch .link { margin-left: 4px; }
+/* Dragging a mod to another place */
+body > .ghost[inert] { position: fixed; z-index: 9; box-sizing: border-box; margin: 0; pointer-events: none; opacity: .7; border: 1px solid var(--lav); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 30px #0008; }
+.ghost em { position: absolute; z-index: 2; right: 8px; top: 8px; padding: 0 8px; border-radius: 6px; font: 600 12px/24px "Segoe UI", sans-serif; background: var(--lav); color: var(--ink); }
+.hauling, .hauling * { cursor: grabbing !important; }
+.modcard.before { box-shadow: -8px 0 0 -4px var(--lav); }
+.modcard.after { box-shadow: 8px 0 0 -4px var(--lav); }
+.mod.lib.before { box-shadow: 0 -3px 0 var(--lav); }
+.mod.lib.after { box-shadow: 0 3px 0 var(--lav); }
 .top { position: relative; overflow: hidden; background: var(--side); }
 .modcard .top { aspect-ratio: 5 / 4; }
 .top > button:not(.badge) { display: block; width: 100%; height: 100%; }

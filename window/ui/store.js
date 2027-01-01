@@ -154,8 +154,8 @@ async function getPortraits() {
   render();
 }
 const faceOf = name => portraits?.[bareName(name)];
-// Skins cover the player's own colours on purpose, so that needs no warning.
-const wear = (heroes, picks) => { seen = true; return mods({ Arrange: dress(heroes, picks) }); };
+// Puts skins on heroes, in place of the ones they wore.
+const wear = (heroes, picks) => mods({ Arrange: dress(heroes, picks) });
 // A mod's packs that belong to a hero's skin. Its sounds and shared files may not name any hero.
 const partsFor = (set, h) => lib.list.filter(m => m.set === set && m.heroes.length < 4 && (m.heroes.includes(h) || !m.heroes.length));
 // What a hero puts on from a mod: the options picked for them, with the biggest if none of those is a skin.
@@ -302,14 +302,14 @@ ${m.error && !d ? '' : SHEETS[tab](m, mod)}`;
 // The filter menu. It comes first in its row, so redrawing the row never replaces it while it's open.
 const filters = () => `<div id="filters" popover aria-label="Filters"><div class="row"><h3>Filters</h3><button class="link" data-do="unfilter" ${shop.not || shop.nsfw || shop.fresh || shop.sound ? '' : 'disabled'}>Reset</button></div>
 <div class="aimed" ${shop.sound ? 'inert' : ''}><div class="row"><span>Match</span>${segs('match', [['', 'Include'], ['not', 'Exclude']], shop.not ? 'not' : '', 'Match')}</div><p class="sub">${shop.sound ? 'Sounds aren’t sorted by hero, so this is only for mods.' : shop.not ? 'Hides the hero and category you picked.' : 'Shows only the hero or category you picked.'}</p></div>
-${toggle('Hide NSFW', 'nsfw', shop.nsfw === 'hide', 'data-v="hide"')}${toggle('NSFW only', 'nsfw', shop.nsfw === 'only', 'data-v="only"')}${toggle('Hide outdated', 'fresh', shop.fresh, 'title="Mods from before Deadlock’s update of 16 October 2026, and ones their author marked as outdated"')}${toggle('Audio mods only', 'aisle', shop.sound, `data-v="${shop.sound ? '' : 'sound'}"`)}</div>`;
+${toggle('Hide NSFW', 'nsfw', shop.nsfw === 'hide', 'data-v="hide"')}${toggle('NSFW only', 'nsfw', shop.nsfw === 'only', 'data-v="only"')}${toggle('Hide outdated', 'fresh', shop.fresh, 'title="Mods from before Deadlock’s update of 16 October 2026, and ones their author marked as outdated"')}${toggle('Audio mods only', 'aisle', shop.sound, `data-v="${shop.sound ? '' : 'sound'}"`)}${bareSwitch()}</div>`;
 Object.assign(modPages, {
   Mod: () => modPage(shop.mod),
   Store() {
     const { sound, list } = shop, n = [shop.not && !sound && (shop.hero || shop.cat), shop.nsfw, shop.fresh].filter(Boolean).length;
     const side = (v, n, i, on) => `<button data-do="aisle" data-v="${v}" aria-pressed="${on}">${icon(i)}${n}</button>`;
     return `<div class="head lined"><div><h1>Store</h1><p class="sub">Mods made by the community, from GameBanana</p></div><div class="aisles" role="group" aria-label="What to look for">${side('', 'Mods', 'Mods library', !sound)}${side('sound', 'Sounds', 'Sounds', sound)}</div></div>
-<div class="row tools">${filters()}${searchBox('search', shop.q, sound ? 'Search sounds' : 'Search mods')}${sound ? '' : heroPick('shophero', [['', 'All heroes'], ...(tags || [])], shop.hero) + withIcon('Tag', choice('kind', 'Category', KINDS, shop.cat || (shop.hero && !shop.not ? SKINS : '')))}<button class="btn filter" popovertarget="filters">${icon('Filter')}Filters${n ? `<em>${n}</em>` : ''}</button><span class="sp"></span>${bareSwitch()}${withIcon('List', choice('sort', 'Order', narrow() ? SORTS.slice(1) : SORTS, sorting()))}</div>
+<div class="row tools">${filters()}${searchBox('search', shop.q, sound ? 'Search sounds' : 'Search mods')}${sound ? '' : heroPick('shophero', [['', 'All heroes'], ...(tags || [])], shop.hero) + withIcon('Tag', choice('kind', 'Category', KINDS, shop.cat || (shop.hero && !shop.not ? SKINS : '')))}<button class="btn filter" popovertarget="filters">${icon('Filter')}Filters${n ? `<em>${n}</em>` : ''}</button><span class="sp"></span>${withIcon('List', choice('sort', 'Order', narrow() ? SORTS.slice(1) : SORTS, sorting()))}</div>
 ${list?.length ? goods(list) : ''}
 ${shop.error ? failedBox(shop.error, 'retry') : !list || !shop.done ? '<p class="sub">Asking GameBanana…</p>' : `<p class="sub">${list.length ? 'That’s everything.' : 'Nothing found. Try other words or fewer filters.'}</p>`}`;
   },

@@ -232,7 +232,7 @@ fn mods_turn_on_off_and_change_order() {
     mods::profile(&d, "All", true).unwrap();
     mods::arrange(&d, &[]).unwrap();
     assert_eq!(on(), [(5, "hud".to_string())]);
-    assert!(mods::delete(&d, &want[2..3]).is_err());
+    assert!(mods::delete(&d, &want[2..3], false).is_err());
     assert_eq!(list().len(), 5);
     let (_, p) = mods::scan(&d, &[]).unwrap();
     mods::arrange(&d, &p[0].on).unwrap();
@@ -256,9 +256,9 @@ fn mods_turn_on_off_and_change_order() {
     let before = on();
     mods::add(&d, &new.join("a2_dir.vpk"), "Mod 2", None, None).unwrap();
     assert_eq!(on(), before);
-    mods::delete(&d, &id).unwrap();
+    mods::delete(&d, &id, false).unwrap();
     assert!(!on().iter().any(|m| m.1 == "Mod 2") && list().len() == 4);
-    mods::delete(&d, &list().into_iter().filter(|i| i.name.starts_with("Mod (")).map(|i| i.id).collect::<Vec<_>>()).unwrap();
+    mods::delete(&d, &list().into_iter().filter(|i| i.name.starts_with("Mod (")).map(|i| i.id).collect::<Vec<_>>(), false).unwrap();
     // An update to a download with several packs replaces them all, and the version that was on stays on. A rename survives adding the same file again.
     let from = |file| Some(mods::From { id: 7, file, ..Default::default() });
     let ids = mods::add(&d, &zip, "Set", from(1), None).unwrap();
@@ -310,7 +310,7 @@ fn mods_turn_on_off_and_change_order() {
     assert_eq!((it.at, it.about["_sName"].as_str(), it.shots), (5, Some("Set"), vec!["mod-7-covered".to_string(), "mod-7-2".into()]));
     assert!(mods::details(&d, 7, true).is_none(), "sounds are numbered separately");
     assert_eq!(list().iter().filter(|i| i.kept).count(), 3);
-    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file() && kept.join("mod-7.json").is_file(), "{left}"); mods::delete(&d, &[i.clone()]).unwrap(); }
+    for (left, i) in fresh.iter().enumerate() { assert!(shots.join("mod-7").is_file() && kept.join("mod-7.json").is_file(), "{left}"); mods::delete(&d, &[i.clone()], false).unwrap(); }
     assert!(["mod-7", "mod-7-covered", "mod-7-2"].iter().all(|n| !shots.join(n).exists()) && !kept.join("mod-7.json").exists());
     assert!(["mod-70", "mod-70-1", "sound-7"].iter().all(|n| shots.join(n).is_file()));
     std::fs::write(d.join("bad.zip"), b"nothing").unwrap();
@@ -370,7 +370,7 @@ fn a_download_with_options_is_one_mod() {
     mods::add(&d, &zip, "Cat", from(2), Some(&item("Base").id)).unwrap();
     assert_eq!((on(), list().len()), (vec!["Hands - Paws (soft)".to_string(), "Base".into()], 4));
     // Added from this PC it's one mod as well.
-    mods::delete(&d, &list().into_iter().map(|i| i.id).collect::<Vec<_>>()).unwrap();
+    mods::delete(&d, &list().into_iter().map(|i| i.id).collect::<Vec<_>>(), false).unwrap();
     assert!(list().is_empty());
     mods::add(&d, &zip, "Cat", None, None).unwrap();
     assert!(list().iter().all(|i| !i.set.is_empty() && i.set == list()[0].set));

@@ -12,7 +12,7 @@ A small Windows app that recolours Deadlock's heroes, map and sky, and swaps its
 - **Texture detail:** four levels of smaller textures that use less graphics memory, with heroes on a separate switch
 - **Sound:** your own headshot, body shot and killing blow sounds (OGG, WAV, MP3) with volume, pitch and silence trim, plus gun volume
 - **Crosshair:** design one with a live preview, copy it as a Deadlock code, or paste someone else's code to edit it
-- **Mods library:** add mods from .vpk, .zip, .7z or .rar files, switch them on and off, pick the options of ones that have several, change which one wins, save profiles, and start Deadlock without mods. Each mod has its own page with its description, pictures, changelog, comments and files. All but the comments are saved when you download it, so they open without internet too
+- **Mods library:** add mods from .vpk, .zip, .7z or .rar files, switch them on and off, one by one or several at once, pick the options of ones that have several, drag them to change which one wins, save profiles, and start Deadlock without mods. Each mod has its own page with its description, pictures, changelog, comments and files. All but the comments are saved when you download it, so they open without internet too
 - **Home:** featured and popular mods, mods by hero, your own mods and your look
 - **Store:** find mods and sounds on [GameBanana](https://gamebanana.com/games/20948), install them, and check for updates
 - **Downloads:** pause, resume, cancel or retry mods on their way, while you use the rest of the app
@@ -22,7 +22,7 @@ A small Windows app that recolours Deadlock's heroes, map and sky, and swaps its
 - **Stats:** a player's matches, heroes and team-mates, how every hero is doing, and the leaderboards, from [deadlock-api.com](https://deadlock-api.com)
 - **Pack:** apply, save or remove in one click. It uses a free addon slot, leaves other mods alone, and shows which ones change the same files
 
-Home, the Store, Hero skins, a mod's own page, "Check for mod updates", "Get missing pictures", "Get names", "Bring them over" and switching on "Show sensitive pictures" contact GameBanana. Home, Stats and Hero skins contact deadlock-api.com, which has the hero portraits. Home does so when Aimlock opens, unless you switch off "Show popular mods on Home" in Settings > About. Nothing else uses the internet. There's no account and no tracking.
+Home, the Store, Hero skins, a mod's own page, "Check for mod updates", "Get missing pictures", "Get names", "Bring them over" and switching on "Show sensitive pictures" contact GameBanana. Home, Stats and Hero skins contact deadlock-api.com, which has the hero portraits. Home does so when Aimlock opens, unless you switch off "Show popular mods on Home" in Settings > About. "Check for a new Aimlock" in Settings asks GitHub, only when you press it. Nothing else uses the internet. There's no account and no tracking.
 
 ## Status
 

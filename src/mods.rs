@@ -397,7 +397,7 @@ fn add_from(citadel: &Path, file: &Path, tmp: &Path, name: &str, from: Option<Fr
             swap(&mut p.on, if own.is_empty() { &on } else { &own });
         }
         save(citadel, &l)?;
-        delete(citadel, &gone.iter().filter(|g| !ids.contains(&g.id)).map(|g| g.id.clone()).collect::<Vec<_>>())?;
+        delete(citadel, &gone.iter().filter(|g| !ids.contains(&g.id)).map(|g| g.id.clone()).collect::<Vec<_>>(), false)?;
     }
     Ok(ids)
 }
@@ -418,8 +418,8 @@ pub fn make(citadel: &Path, files: &BTreeMap<String, Vec<u8>>, name: &str) -> Re
     r
 }
 
-/// Deletes packs for good. Only ones we look after, and nothing if one of them isn't.
-pub fn delete(citadel: &Path, ids: &[String]) -> Res<()> {
+/// Deletes packs, to the Recycle Bin with `bin` and for good without. Only ones we look after, and nothing if one of them isn't.
+pub fn delete(citadel: &Path, ids: &[String], bin: bool) -> Res<()> {
     let all = packs(citadel, &library(citadel)?);
     let doomed = ids.iter().map(|id| {
         let p = all.iter().find(|p| p.item.id == *id).ok_or("That mod isn't there any more.")?;
@@ -431,8 +431,12 @@ pub fn delete(citadel: &Path, ids: &[String]) -> Res<()> {
     let (mut left, mut r): (Vec<&Item>, _) = (all.iter().map(|p| &p.item).collect(), Ok(()));
     for (p, v) in doomed {
         // The listing goes first, so a pack that's half gone doesn't show up.
-        if let Some(e) = parts(&p.path, v).into_iter().find_map(|(_, end)| fs::remove_file(home(citadel).join(format!("{}{end}", p.item.id))).err()) { r = Err(format!("Couldn't delete {}: {e}", p.item.name)); break; }
-        l.packs.remove(&p.item.id);
+        if let Some(e) = parts(&p.path, v).into_iter().find_map(|(_, end)| {
+            let f = home(citadel).join(format!("{}{end}", p.item.id));
+            if bin { steam::recycle(&f) } else { fs::remove_file(f).map_err(|e| e.to_string()) }.err()
+        }) { r = Err(format!("Couldn't delete {}: {e}", p.item.name)); break; }
+        // One restored from the Recycle Bin gets its name back from the list.
+        if !bin { l.packs.remove(&p.item.id); }
         left.retain(|i| i.id != p.item.id);
         // The pictures and details belong to the mod, which can have more packs.
         if let Some(f) = p.item.from.as_ref().filter(|f| !left.iter().any(|o| o.from.as_ref().map(shot) == Some(shot(f)))) { clear(citadel, f, &[]); let _ = fs::remove_file(details_file(citadel, f)); }
@@ -535,7 +539,7 @@ pub fn install(citadel: &Path, got: Fetched, replace: Option<&str>, bare: bool) 
     let Fetched { to, id, file, sound, name, page } = got;
     let mut title = page["_sName"].as_str().unwrap_or(&name).to_string();
     // A second file of the same mod needs a name of its own.
-    if replace.is_none() && library(citadel)?.packs.values().any(|k| k.name == title && k.from.as_ref().is_some_and(|f| f.file != file)) { title = format!("{title} ({})", name.rsplit_once('.').map_or(name.as_str(), |n| n.0)); }
+    if replace.is_none() && packs(citadel, &library(citadel)?).iter().any(|p| p.item.name == title && p.item.from.as_ref().is_some_and(|f| f.file != file)) { title = format!("{title} ({})", name.rsplit_once('.').map_or(name.as_str(), |n| n.0)); }
     let image = shot_urls(&page).into_iter().next().filter(|_| ending(&page).is_empty()).unwrap_or_default();
     // A mod can have several files, so an update is one newer than all of these.
     let date = page["_aFiles"].as_array().into_iter().flatten().filter_map(|f| f["_tsDateAdded"].as_u64()).max().unwrap_or(0);

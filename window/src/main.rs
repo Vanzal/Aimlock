@@ -30,7 +30,12 @@ struct State {
     names: Option<(PathBuf, Arc<tune::Names>)>,
     /// Whether a mod is downloading, whether it has to stop, and the ones that have arrived but aren't installed.
     fetching: bool, halt: bool, arrived: Vec<mods::Fetched>,
+    size: Size,
 }
+/// The window's size when it isn't maximised, without Windows' scaling.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Size { w: f64, h: f64, full: bool }
+impl Default for Size { fn default() -> Self { Size { w: 1100., h: 720., full: false } } }
 /// What the page shows. Views can arrive out of order, so the page keeps the one with the highest `count`.
 #[derive(Clone, Serialize)]
 struct View { count: u64, game: Option<String>, heroes: Vec<(String, String)>, installed: Option<String>, clashes: Vec<Clash>, busy: Option<(f32, String)>, same: bool, empty: bool, hidden: bool }
@@ -58,15 +63,24 @@ fn progress(app: &AppHandle, f: f32, s: &str) { state(app).busy = Some((f, s.int
 
 fn config_in(app: &str) -> PathBuf { std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default().join(app).join("settings.json") }
 fn load() -> Config { std::fs::read_to_string(config_in("Aimlock")).or_else(|_| std::fs::read_to_string(config_in("Deadtint"))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+fn write(p: &Path, what: &impl Serialize) -> std::io::Result<()> {
+    let t = p.with_extension("tmp");
+    std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&t, serde_json::to_string_pretty(what).unwrap())).and_then(|_| std::fs::rename(&t, p))
+}
+fn size_file() -> PathBuf { config_in("Aimlock").with_file_name("window.json") }
+fn resized(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let (Ok(full), Ok(false), Ok(size), Ok(scale)) = (w.is_maximized(), w.is_minimized(), w.inner_size(), w.scale_factor()) else { return };
+    let (mut s, size) = (state(app), size.to_logical::<f64>(scale));
+    s.size = if full { Size { full, ..s.size } } else { Size { w: size.width, h: size.height, full } };
+}
 fn store(app: &AppHandle) {
     let r = {
         let mut s = state(app);
         s.saving = false;
         if s.cfg == s.stored { return; }
         s.stored = s.cfg.clone();
-        let p = config_in("Aimlock");
-        let t = p.with_extension("tmp");
-        std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&t, serde_json::to_string_pretty(&s.cfg).unwrap())).and_then(|_| std::fs::rename(&t, &p))
+        write(&config_in("Aimlock"), &s.cfg)
     };
     if let Err(e) = r { say(app, format!("Couldn't save your settings: {e}"), "warn"); }
 }
@@ -285,7 +299,7 @@ fn change(app: &AppHandle, g: &Path, job: Job) -> Res<String> {
             let got = { let mut s = state(app); let at = s.arrived.iter().position(|f| f.is((id, file, sound))); at.map(|i| s.arrived.remove(i)) };
             mods::install(g, got.ok_or("That download isn't there any more. Try again.")?, replace.as_deref(), bare).map(|n| format!("{n} is installed."))
         }
-        Job::Delete(ids) => mods::delete(g, &ids).map(|_| "Mod deleted.".into()),
+        Job::Delete(ids) => mods::delete(g, &ids, true).map(|_| "Moved to the Recycle Bin.".into()),
         Job::Rename(ids, name) => mods::rename(g, &ids, &name).map(|_| String::new()),
         Job::Profile(name, keep) => mods::profile(g, &name, keep).map(|_| String::new()),
         Job::BringOver(bare) => mods::bring_over(g).map(|n| {
@@ -476,8 +490,12 @@ fn main() {
             a
         })
         .setup(|app| {
+            let mut size: Size = std::fs::read_to_string(size_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            // The screen may be smaller than last time.
+            if let Ok(Some(m)) = app.primary_monitor() { let most = m.work_area().size.to_logical::<f64>(m.scale_factor()); (size.w, size.h) = (size.w.min(most.width), size.h.min(most.height)); }
+            state(app.handle()).size = size;
             let mut w = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("Aimlock").inner_size(1100., 720.).min_inner_size(940., 640.).center().decorations(false).background_color(Color(20, 23, 42, 255))
+                .title("Aimlock").inner_size(size.w, size.h).min_inner_size(940., 640.).center().maximized(size.full).decorations(false).background_color(Color(20, 23, 42, 255))
                 .enable_clipboard_access().general_autofill_enabled(false)
                 // GameBanana and deadlock-api.com (for Stats and the heroes' portraits) are the only places the pages may reach. The browser inside can't look up anything else, not even for itself. The first switch is Tauri's own default.
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE gamebanana.com, EXCLUDE images.gamebanana.com, EXCLUDE files.gamebanana.com, EXCLUDE api.deadlock-api.com, EXCLUDE assets-bucket.deadlock-api.com\"");
@@ -490,5 +508,10 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!());
-    match r { Ok(a) => a.run(|app, e| if let tauri::RunEvent::Exit = e { store(app); drop_downloads(app); }), Err(e) => failed(e.to_string()) }
+    match r { Ok(a) => a.run(|app, e| match e {
+        tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Resized(_), .. } => resized(app),
+        // Losing the size is no reason to bother anyone while the window closes.
+        tauri::RunEvent::Exit => { store(app); let _ = write(&size_file(), &state(app).size); drop_downloads(app); }
+        _ => {}
+    }), Err(e) => failed(e.to_string()) }
 }

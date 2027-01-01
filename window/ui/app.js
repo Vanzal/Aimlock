@@ -21,7 +21,7 @@ const ICONS = {
   Home: 'M3 8.5L9 3l6 5.5V15H3zM7.5 15v-4h3v4', Downloads: 'M9 1.8a7.2 7.2 0 1 0 .01 0M9 5.3v6.5M6.2 9.1L9 11.9l2.8-2.8', Heroes: 'M9 2c3 5 5 7 5 9.5a5 5 0 0 1-10 0C4 9 6 7 9 2z', 'Comp mode': 'M9 2v14M9 2a7 7 0 0 1 0 14M9 2a7 7 0 0 0 0 14',
   'Map and sky': 'M2 15V8l4-2v9M6 15V3l5 2v10M11 15V8l5 2v5zM1 15h16', 'Texture detail': 'M2 3h14v12H2zM2 7h14M2 11h14M7 3v4M11 7v4M6 11v4', Crosshair: 'M9 2v4M9 12v4M2 9h4M12 9h4M9 8.9v.2',
   Sounds: 'M3 7v4h3l4 3V4L6 7zM13 6.5a4 4 0 0 1 0 5M15 4.5a7 7 0 0 1 0 9', Folder: 'M2 15V4h5l2 2h7v9z', Settings: 'M2 5h7M13 5h3M11 3v4M2 13h3M9 13h7M7 11v4',
-  'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5',
+  'Mods library': 'M9 2l6 3.5v7L9 16l-6-3.500v-7zM3 5.500L9 9l6-3.500M9 9v7', up: 'M4 11l5-5 5 5', Store: 'M3 7l1.500-4h9L15 7M3 7h12v8H3zM7 15v-4h4v4', 'Hero skins': 'M6 3l3 2 3-2 4 3-2 3-1.500-1v7h-7V8L4 9 2 6z', down: 'M4 7l5 5 5-5', first: 'M4 3.5h10M9 15V7M5 11l4-4 4 4',
   Performance: 'M3.700 14.500a7.500 7.500 0 1 1 10.600 0M9 9.500L12 6', Stats: 'M2 15.500h14M4 13V9M9 13V3M14 13V6',
   bin: 'M3 5h12M7 5V3h4v2M4.500 5l.7 10h7.600l.7-10M7.500 8v4M10.500 8v4', Cards: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z', List: 'M3 3.500h3v3H3zM3 11.500h3v3H3zM9 5h6M9 13h6',
   Picture: 'M2.5 3h13v12h-13zM2.5 12l3.5-3.5 3 3 2-2 4.5 4M11.5 6.5v.1', 'Skin editor': 'M3 15l1-4 8-8 3 3-8 8zM10 5l3 3',
@@ -36,7 +36,7 @@ const icon = n => `<svg class="i" viewBox="0 0 18 18" aria-hidden="true"><path d
 
 let cfg, info, aim;
 let st = { count: 0, game: null, heroes: [], installed: null, clashes: [], busy: null, same: false, empty: true, hidden: false };
-let page = 'Home', shown = null, slot = null, note = null, seen = false, preset = '', panel = 'Deadlock folder';
+let page = 'Home', shown = null, slot = null, note = null, preset = '', panel = 'Deadlock folder';
 // The crosshair's last visible outline strength, for when a hidden part comes back.
 let edge = 0.8;
 // The colour field's position for each picker. Greys and black would lose it otherwise.
@@ -307,14 +307,13 @@ function shell() {
     + `<button class="btn" data-do="plain" ${idle ? '' : 'disabled'}>${icon('Play')}Start without mods</button><button class="btn main" data-do="deadlock" ${idle ? '' : 'disabled'}>${icon('Play')}Start Deadlock${on ? ` <small>${on === 1 ? '1 mod' : `${on} mods`}</small>` : ''}</button>`);
   const wins = winners(st.clashes.filter(c => c.wins)), m = $('#msg');
   const shut = `<button class="shut" data-do="shut" aria-label="Close message">${icon('shut')}</button>`;
-  const lost = wins.length && !seen ? `<span class="warn">${icon('warn')}</span><p><b>${wins.length === 1 ? 'Another mod replaces' : `${wins.length} other mods replace`} part of your look.</b> ${esc(listed(wins))} ${wins.length === 1 ? 'loads' : 'load'} first.</p>${page === 'Mods library' ? '' : '<button class="btn" data-do="go" data-v="Mods library">See which</button>'}${shut}` : '';
   const html = st.busy ? `<p>${esc(st.busy[1])}</p><progress max="1" value="${st.busy[0]}" aria-label="Progress"></progress>`
-    : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && !(page === 'Settings' && panel === 'Deadlock folder') ? '<button class="btn" data-do="panel" data-v="Deadlock folder">Choose folder</button>' : ''}${shut}` : lost;
+    : note ? `<span class="${note.tone}">${icon(note.tone)}</span><p>${esc(note.text)}</p>${!st.game && !(page === 'Settings' && panel === 'Deadlock folder') ? '<button class="btn" data-do="panel" data-v="Deadlock folder">Choose folder</button>' : ''}${shut}` : '';
   const was = m.hidden;
   m.hidden = !html; put(m, html);
   const mark = (c, t) => `<span class="${c}"><i></i>${t}</span>`;
   put($('#foot'), '<span>Status:</span>' + mark(st.game ? '' : 'w', !st.game ? 'Deadlock not found' : st.heroes.length ? `Deadlock found, ${st.heroes.length} heroes` : 'Deadlock found') + mark(st.installed ? '' : 'n', st.installed ? `Installed as ${st.installed.slice(0, 5)}` : 'Not installed')
-    + (wins.length ? `<button class="w" data-do="go" data-v="Mods library"><i></i>${wins.length === 1 ? '1 mod covers' : `${wins.length} mods cover`} your look</button>` : '') + `<span class="sp"></span><button data-do="updates" title="Asks GameBanana for newer versions of your mods" ${idle && lib?.list.some(m => m.from) ? '' : 'disabled'}>${icon('Again')}Check for mod updates</button>`);
+    + (wins.length ? `<button class="w" data-do="go" data-v="Mods library" title="${esc(`These load first and replace part of it:\n${wins.join('\n')}`)}"><i></i>${wins.length === 1 ? '1 mod covers' : `${wins.length} mods cover`} your look</button>` : '') + `<span class="sp"></span><button data-do="updates" title="Asks GameBanana for newer versions of your mods" ${idle && lib?.list.some(m => m.from) ? '' : 'disabled'}>${icon('Again')}Check for mod updates</button>`);
   if (was !== m.hidden) paint();
 }
 function render() {
@@ -349,8 +348,8 @@ function go(p) { if (p !== page) leave(); page = p; render(); enter[p]?.(true); 
 // ---- Input ----
 const act = {
   ...modActs, go, minimise: () => invoke('minimise'), maximise: () => invoke('maximise'), close: async () => { await send(); invoke('close'); },
-  shut: () => { if (note) note = null; else seen = true; shell(); },
-  apply: async () => { note = null; seen = false; await send(); await invoke('apply'); }, deadlock: () => invoke('start_deadlock', { plain: false }),
+  shut: () => { note = null; shell(); },
+  apply: async () => { note = null; await send(); await invoke('apply'); }, deadlock: () => invoke('start_deadlock', { plain: false }),
   hero: v => { slot = v || null; go('Heroes'); }, swatch: (v, d) => setColour(d.k, parseHex(v)), random: () => setColour('hero', toRgb([Math.random() * 360, 0.75 + Math.random() * 0.25, 1])),
   recolour: () => { cfg.recolour = !cfg.recolour; changed(); },
   preset: v => setColour('hero', cfg.presets[v][1]), unsave: v => { cfg.presets.splice(v, 1); changed(); },
@@ -394,6 +393,9 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('focusout', e => { if (e.target.dataset?.in === 'hex') e.target.value = hex(colourOf(e.target.dataset.k)); });
 document.addEventListener('keydown', e => {
+  if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); return $('dialog[open]') ? null : $('#main .find input')?.select(); }
+  if (e.key === 'Escape' && haul) return dropHaul();
+  if (e.key === 'Escape' && batch && !$('dialog[open]')) return act.batch();
   if (e.key === 'Enter' && e.target.id === 'preset') return act.save();
   if (e.key === 'Enter' && e.target.id === 'profile') return act.keep();
   if (e.key === 'Enter' && e.target.dataset?.name) return e.target.blur();
