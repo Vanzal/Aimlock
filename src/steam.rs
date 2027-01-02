@@ -88,22 +88,27 @@ pub fn hide_addons(t: &str) -> Res<Option<String>> {
     Ok((n.len() != t.len()).then_some(n))
 }
 
-/// Returns the edited text if `citadel/addons` isn't a search path yet, or None if nothing needs doing.
+/// Returns the edited text if `citadel/addons` isn't a search path yet, or None if nothing needs doing. Deadlock takes the first folder in the list for its own and won't start from `addons`, where its default keys aren't, unless `Mod` and `Write` lines name the right one.
 pub fn patch_gameinfo(t: &str) -> Res<Option<String>> {
     let lines: Vec<&str> = t.split_inclusive('\n').collect();
     let start = lines.iter().position(|l| words(l).first().is_some_and(|w| w == "searchpaths")).ok_or("gameinfo.gi has no SearchPaths section")?;
     let len = lines[start..].iter().position(|l| words(l).first().is_some_and(|w| w == "}")).ok_or("gameinfo.gi has an unfinished SearchPaths section")?;
     let sec = start..start + len;
     let w: Vec<_> = lines.iter().map(|l| words(l)).collect();
-    if sec.clone().any(|i| is_addons(&w[i])) { return Ok(None); }
-    if lines[sec.clone()].iter().any(|l| l.starts_with(OFF)) { return Ok(Some(lines.iter().map(|l| l.strip_prefix(OFF).unwrap_or(l)).collect())); }
-    let at = sec.clone().find(|i| w[*i].len() >= 2 && ["game", "mod"].contains(&w[*i][0].as_str()) && w[*i][1] == "citadel").ok_or("gameinfo.gi doesn't list the citadel folder")?;
-    let l = lines[at];
+    let is = |i: usize, k: &str| w[i].len() >= 2 && w[i][0] == k && w[i][1] == "citadel";
+    let need: Vec<_> = [("mod", "Mod"), ("write", "Write")].into_iter().filter(|k| !sec.clone().any(|i| is(i, k.0))).collect();
+    let on = sec.clone().find(|i| is_addons(&w[*i]));
+    if on.is_some() && need.is_empty() { return Ok(None); }
+    let there = on.or_else(|| sec.clone().find(|i| lines[*i].starts_with(OFF)));
+    let at = there.or_else(|| sec.clone().find(|i| is(*i, "game") || is(*i, "mod"))).ok_or("gameinfo.gi doesn't list the citadel folder")?;
+    let bare = |l: &'_ str| l.strip_prefix(OFF).unwrap_or(l).to_string();
+    let l = bare(lines[at]);
     let indent = &l[..l.len() - l.trim_start().len()];
     let eol = if l.ends_with("\r\n") { "\r\n" } else { "\n" };
-    let mut out: String = lines[..at].concat();
-    out.push_str(&format!("{indent}Game\t\t\t\tcitadel/addons{eol}"));
-    out.push_str(&lines[at..].concat());
+    let mut out: String = lines[..at].iter().map(|l| bare(l)).collect();
+    if there.is_some() { out.push_str(&l); } else { out.push_str(&format!("{indent}Game\t\t\t\tcitadel/addons{eol}")); }
+    for (_, k) in need { out.push_str(&format!("{indent}{k}\t\t\t\tcitadel{eol}")); }
+    out.extend(lines[at + there.is_some() as usize..].iter().map(|l| bare(l)));
     Ok(Some(out))
 }
 

@@ -16,6 +16,15 @@ let wearer = '', rack = { list: null, error: '' }, tags = null, asked = 0, typin
 // Whether pictures marked as sensitive show, here and in the library.
 let bare = localStorage.bare === '1';
 const bareSwitch = () => toggle('Show sensitive pictures', 'bare', bare);
+// Gets the pictures that weren't saved while they were hidden. Rust does one job at a time, so a running one finishes first, and so does putting on a skin that was just installed.
+let uncovering = false;
+async function uncover() {
+  if (uncovering) return;
+  uncovering = true;
+  while (st.busy || loads.some(l => l.state === 'put')) await new Promise(r => setTimeout(r, 500));
+  uncovering = false;
+  if (bare && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true });
+}
 
 async function gb(path, raw) {
   let r;
@@ -351,7 +360,7 @@ Object.assign(modActs, {
   enlarge: v => { const z = $('#zoom'); z.innerHTML = `<img src="${esc(v)}" alt=""><button aria-label="Close picture" title="Close">${icon('shut')}</button>`; z.showModal(); }, shrink: () => $('#zoom').close(),
   shopback: () => travel(past, ahead),
   get: (v, d) => install(shop.mod.id, +v, shop.mod.sound, d.old, shop.mod.data), retry: () => { shop.error = ''; render(); return find(!!shop.list); }, rehang: hang,
-  bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare && !st.busy && (!lib || lib.list.some(m => m.from && !m.picture))) return mods({ Pictures: true }); },
+  bare: () => { bare = !bare; localStorage.bare = bare ? '1' : '0'; render(); if (bare) return uncover(); },
   updates, update: id => { const { from: f, parts: [m] } = modOf(id); return fresh[id] ? install(f.id, fresh[id], f.sound, m.id) : open(f.id, f.sound, id, 'Files'); },
   wearer: v => { wearer = v; return hang(); }, more: () => modActs.herostore(wearer),
   restock, seeall: v => shopFor(v, 'Generic_MostDownloaded'), herostore: async v => { await loadTags(); const hero = tagOf(v); shopFor(hero ? '' : SKINS, '', hero ? '' : heroName(v), hero); },

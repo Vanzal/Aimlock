@@ -1,4 +1,4 @@
-Aimlock 1.0.0
+Aimlock 1.0.1
 Recolour Deadlock's heroes, map, sky and hit sounds. Only the mods on Home, the Store, Hero skins, a mod's own page, Stats, the update checks and getting mod pictures need internet. Windows 10/11.
 
 HOW TO USE
@@ -13,7 +13,8 @@ GOOD TO KNOW
 - Everything goes into one addon pack (pakNN_dir.vpk) in Deadlock's addons folder. The first free number is used, and other mods are never changed.
 - If another mod changes the same files and has a lower pack number, its version shows instead of Aimlock's. Mods that remove cloth or simplify the map do this. The Mods library shows which ones, and you can move Aimlock's look above them there or turn them off.
 - Remove pack (in Settings, under Your pack) deletes only Aimlock's own pack.
-- If addons aren't switched on in gameinfo.gi, Aimlock adds the line and keeps a copy as gameinfo.gi.aimlock-backup.
+- If addons aren't switched on in gameinfo.gi, Aimlock adds the lines for them and keeps a copy as gameinfo.gi.aimlock-backup.
+- If Deadlock stops with "Unable to read default keybindings configuration (user_keys_default)", click Start Deadlock in Aimlock. Aimlock 1.0.0 left out two lines in gameinfo.gi that Deadlock needs, and this adds them.
 - The pack is built from your installed game files. After a Deadlock update, open Aimlock and apply again.
 - Map themes also paint the practice maps and the winter snow.
 - To colour everyone except a few heroes, pick a colour for all heroes, then click a hero and Reset. That hero keeps the game's look, in comp mode too. "Same as everyone" undoes it.
