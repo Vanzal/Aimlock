@@ -26,7 +26,7 @@ Home, the Store, Hero skins, a mod's own page, "Check for mod updates", "Get mis
 
 ## Status
 
-Version 1.0.0. The pack format is tested against real game files, and invisible heroes have been checked to stay invisible in the game. The rest hasn't been confirmed in a match yet.
+Version 1.0.1. The pack format is tested against real game files, and invisible heroes have been checked to stay invisible in the game. The rest hasn't been confirmed in a match yet.
 
 ## Use
 

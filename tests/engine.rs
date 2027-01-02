@@ -113,6 +113,20 @@ fn gameinfo_gets_addons_once() {
     let off = steam::hide_addons(&n).unwrap().unwrap();
     assert_eq!(steam::hide_addons(&off).unwrap(), None);
     assert_eq!(steam::patch_gameinfo(&off).unwrap().unwrap(), n);
+    // Deadlock won't start with addons first in the list unless its own folder is named too. Files an older Aimlock left without those lines are repaired.
+    let list = |t: &str| t.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| l.contains("citadel") || l == "Game core").collect::<Vec<_>>();
+    let want = ["Game_Language citadel_*LANGUAGE*", "Game_LowViolence citadel_lv", "Game citadel/addons", "Mod citadel", "Write citadel", "Game citadel", "Game core"];
+    for eol in ["\n", "\r\n"] {
+        let valve = "FileSystem\n{\n\tSearchPaths\n\t{\n\t\t// Optional paths.\n\t\tGame_Language\tcitadel_*LANGUAGE*\n\t\tGame_LowViolence\tcitadel_lv\n\n\t\tGame\tcitadel\n\t\tGame\tcore\n\t}\n}\n".replace('\n', eol);
+        let old = valve.replace("\t\tGame\tcitadel\r", "\t\tGame\t\t\t\tcitadel/addons\r\n\t\tGame\tcitadel\r").replace("\t\tGame\tcitadel\n", "\t\tGame\t\t\t\tcitadel/addons\n\t\tGame\tcitadel\n");
+        let old_off = steam::hide_addons(&old).unwrap().unwrap();
+        let fixed = steam::patch_gameinfo(&valve).unwrap().unwrap();
+        assert_eq!(list(&fixed), want);
+        for t in [&old, &old_off] { assert_eq!(steam::patch_gameinfo(t).unwrap().unwrap(), fixed); }
+        assert_eq!(steam::patch_gameinfo(&fixed).unwrap(), None);
+        assert_eq!(steam::patch_gameinfo(&steam::hide_addons(&fixed).unwrap().unwrap()).unwrap().unwrap(), fixed);
+        assert_eq!(fixed.matches('\n').count(), fixed.matches(eol).count());
+    }
     // The backup stays Valve's file however often addons go off and on, until an update brings a new one.
     let d = std::env::temp_dir().join("aimlock_gameinfo"); std::fs::create_dir_all(&d).unwrap();
     let (p, b) = (d.join("gameinfo.gi"), d.join("gameinfo.gi.aimlock-backup")); let _ = std::fs::remove_file(&b);

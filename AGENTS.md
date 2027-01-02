@@ -116,6 +116,7 @@ The window's `build.rs` needs `windres`. The engine and its tools also compile o
 - **Colour texture alpha** is the tint mask in `environment_*` shaders, metalness in solid `pbr` and visibility in cut-outs.
 - **KV3 counts matter.** The object and array counts in the header match Valve's own. `check` compares them.
 - **Colour space.** Texture bytes are sRGB. Material tints are treated as linear, see `tex::linear`.
+- **Addons need two more lines.** With `Game citadel/addons` first in `gameinfo.gi`, Deadlock looks for its default keys in there and won't start, unless `Mod citadel` and `Write citadel` are listed too. `patch_gameinfo` adds them, also to files an older Aimlock left without them. A PC that had another mod manager has them already, which hides the problem.
 - **Pack order.** The lower pack number wins a conflict, confirmed in game. `steam::conflicts` finds packs that share files with ours, and the window warns about the ones that win.
 - **Block counts.** Detailed hero models have hundreds of blocks (Solomon has 640), and the list of materials comes near the end. Never cap the count.
 
